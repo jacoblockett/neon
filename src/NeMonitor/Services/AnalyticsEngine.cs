@@ -489,16 +489,20 @@ namespace NeMonitor.Services
                 : latestBucket.RemainingPercent;
             double smoothedUsedPct = Math.Max(0.0, 100.0 - smoothedRemainingPct);
 
-            if (proj.ResetTimeUtc.HasValue && proj.TimeToReset.HasValue && proj.TimeToReset.Value.TotalHours >= 1.0)
+            DateTimeOffset anchorUtc = latestTime <= nowUtc ? latestTime : nowUtc;
+            double remFromAnchorHours = proj.ResetTimeUtc.HasValue
+                ? (proj.ResetTimeUtc.Value - anchorUtc).TotalHours
+                : 0.0;
+            if (proj.ResetTimeUtc.HasValue && remFromAnchorHours >= 1.0)
             {
                 if (useActiveRhythm)
                 {
-                    double remEffDays = IntegrateEffectiveDays(nowUtc, proj.ResetTimeUtc.Value, hourWeights);
+                    double remEffDays = IntegrateEffectiveDays(anchorUtc, proj.ResetTimeUtc.Value, hourWeights);
                     proj.SafeDailyBudgetPercent = Math.Min(100.0, smoothedRemainingPct / Math.Max(0.05, remEffDays));
                 }
                 else
                 {
-                    double daysToReset = proj.TimeToReset.Value.TotalHours / 24.0;
+                    double daysToReset = remFromAnchorHours / 24.0;
                     proj.SafeDailyBudgetPercent = Math.Min(100.0, proj.RemainingPercent / daysToReset);
                 }
             }
@@ -509,10 +513,10 @@ namespace NeMonitor.Services
             double cycleTotalHours = Math.Max(0.25, cycleLength.TotalHours);
             if (cycleStartUtc.HasValue)
             {
-                elapsedCycleHours = Math.Max(0.0, (latestTime - cycleStartUtc.Value).TotalHours);
+                elapsedCycleHours = Math.Max(0.0, (anchorUtc - cycleStartUtc.Value).TotalHours);
                 if (useActiveRhythm)
                 {
-                    double elapsedEffDays = IntegrateEffectiveDays(cycleStartUtc.Value, latestTime, hourWeights);
+                    double elapsedEffDays = IntegrateEffectiveDays(cycleStartUtc.Value, anchorUtc, hourWeights);
                     if (elapsedCycleHours >= minAnchorHours && elapsedEffDays >= 0.02 && smoothedUsedPct > 0.05)
                     {
                         anchorRate = (smoothedUsedPct / elapsedEffDays) / 24.0;
@@ -536,6 +540,7 @@ namespace NeMonitor.Services
             // 2. Net telescoping multi-hour window rate (cancels +/-0.15% to +/-1% backend poll noise)
             double? recentRate = null;
             double measuredSpanHours = 0.0;
+            double measuredWeightHours = 0.0;
             if (cyclePoints.Count >= 2)
             {
                 double maxAllowedSpan = Math.Min(maxLookbackHours, cycleStartUtc.HasValue ? Math.Max(minWindowHours, elapsedCycleHours) : maxLookbackHours);
@@ -565,6 +570,7 @@ namespace NeMonitor.Services
                 {
                     var bestAnchor = cyclePoints[bestAnchorIdx];
                     measuredSpanHours = (latestTime - bestAnchor.Time).TotalHours;
+                    measuredWeightHours = measuredSpanHours;
                     double anchorRem = useActiveRhythm
                         ? ComputeClusterMedianRemaining(cyclePoints, bestAnchorIdx, isLatest: false)
                         : bestAnchor.Bucket.RemainingPercent;
@@ -572,6 +578,7 @@ namespace NeMonitor.Services
                     if (useActiveRhythm)
                     {
                         double spanEffDays = IntegrateEffectiveDays(bestAnchor.Time, latestTime, hourWeights);
+                        measuredWeightHours = spanEffDays * 24.0;
                         recentRate = Math.Max(0.0, netConsumedPct / Math.Max(0.05, spanEffDays)) / 24.0;
                     }
                     else
@@ -586,7 +593,7 @@ namespace NeMonitor.Services
             double burnPerHour = 0.0;
             if (anchorRate.HasValue && recentRate.HasValue)
             {
-                double wRecent = maxRecentWeight * (measuredSpanHours / (measuredSpanHours + priorHours));
+                double wRecent = maxRecentWeight * (measuredWeightHours / (measuredWeightHours + priorHours));
                 burnPerHour = (1.0 - wRecent) * anchorRate.Value + wRecent * recentRate.Value;
                 proj.BurnWindowHours = Math.Max(elapsedCycleHours, measuredSpanHours);
                 proj.BurnBasisLabel = $"Last {Formatters.HoursSpan(measuredSpanHours)} + cycle avg";
@@ -668,7 +675,7 @@ namespace NeMonitor.Services
                 return proj;
             }
 
-            double hoursToReset = Math.Max(0.0, (proj.ResetTimeUtc.Value - nowUtc).TotalHours);
+            double hoursToReset = Math.Max(0.0, (proj.ResetTimeUtc.Value - anchorUtc).TotalHours);
             DateTimeOffset? simRunoutUtc = null;
             double simRemAtReset = proj.RemainingPercent;
             List<RunwayPoint> forecastPoints;
@@ -676,7 +683,7 @@ namespace NeMonitor.Services
             if (useActiveRhythm)
             {
                 forecastPoints = SimulateRunwayForecast(
-                    nowUtc,
+                    anchorUtc,
                     proj.ResetTimeUtc.Value,
                     cycleStartUtc,
                     cycleTotalHours,
@@ -693,7 +700,7 @@ namespace NeMonitor.Services
                 double hEmptyLinear = proj.RemainingPercent / proj.BurnPercentPerHour;
                 if (hEmptyLinear < hoursToReset)
                 {
-                    simRunoutUtc = nowUtc.AddHours(hEmptyLinear);
+                    simRunoutUtc = anchorUtc.AddHours(hEmptyLinear);
                     simRemAtReset = 0.0;
                     double rFrac = cycleStartUtc.HasValue
                         ? (simRunoutUtc.Value - cycleStartUtc.Value).TotalHours / cycleTotalHours
