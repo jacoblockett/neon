@@ -35,8 +35,10 @@ namespace NeMonitor
         private int _rescanRequested;
         private int _consecutiveUiErrors;
         private DateTimeOffset _lastLocalActivityUtc = DateTimeOffset.UtcNow;
+        private string? _lastKnownAgyPath;
+        private int _pollIntervalMinutes;
         private bool _needsSignIn;
-        private bool _isShuttingDown;
+        private volatile bool _isShuttingDown;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -69,7 +71,7 @@ namespace NeMonitor
             _ownsMutex = createdNew;
             if (!createdNew)
             {
-                AppLogger.Info("Startup", "Another Ne instance is already running; exiting duplicate launch");
+                AppLogger.Info("Startup", "Another Neon instance is already running; exiting duplicate launch");
                 Shutdown(0);
                 return;
             }
@@ -89,6 +91,7 @@ namespace NeMonitor
             }
             _snapshots = _store.LoadSnapshots();
             _ledger = _store.LoadLifetimeLedger();
+            _lastKnownAgyPath = _agyClient.FindAgyExecutable(_settings.AgyPathOverride);
 
             _mainWindow = new MainWindow();
             _mainWindow.ApplySettings(_settings);
@@ -197,7 +200,6 @@ namespace NeMonitor
 
             _store = new LocalStore(fixtureDir);
             _scanner = new TranscriptScanner();
-            _agyClient = new AgyQuotaClient();
 
             _settings = _store.LoadSettings();
             if (!string.IsNullOrWhiteSpace(fixtureDir))
@@ -440,7 +442,7 @@ namespace NeMonitor
                         _lastScan = scan;
                         if (_store.MergeSessionsIntoLedger(_ledger, scan.Sessions))
                         {
-                            _store.SaveLifetimeLedger(_ledger);
+                            PersistLedgerBackground();
                         }
                         RecomputeAndBind();
                     });
@@ -463,8 +465,7 @@ namespace NeMonitor
             try
             {
                 var report = AnalyticsEngine.Compute(_lastScan.Events, _lastScan.Sessions, _snapshots, _ledger, _settings, DateTimeOffset.UtcNow);
-                string? agyPath = _agyClient.FindAgyExecutable(_settings.AgyPathOverride);
-                _mainWindow.BindReport(report, agyPath, showSignInHint: _needsSignIn);
+                _mainWindow.BindReport(report, _lastKnownAgyPath, showSignInHint: _needsSignIn);
                 _trayHost?.Update(report, _settings);
                 _consecutiveUiErrors = 0;
             }
@@ -476,10 +477,16 @@ namespace NeMonitor
 
         private void SetupPollTimer()
         {
+            int intervalMinutes = Math.Max(3, _settings.PollIntervalMinutes);
+            if (_pollTimer != null && _pollIntervalMinutes == intervalMinutes)
+            {
+                return;
+            }
+            _pollIntervalMinutes = intervalMinutes;
             _pollTimer?.Stop();
             _pollTimer = new DispatcherTimer
             {
-                Interval = TimeSpan.FromMinutes(Math.Max(3, _settings.PollIntervalMinutes))
+                Interval = TimeSpan.FromMinutes(intervalMinutes)
             };
             _pollTimer.Tick += (_, __) =>
             {
@@ -529,16 +536,11 @@ namespace NeMonitor
                 if (_isShuttingDown) return;
 
                 string? syncNote = null;
+                bool? nextNeedsSignIn = null;
                 if (result.Success && result.Snapshot != null)
                 {
                     AppLogger.Info("AgySync", result.Message);
-                    await Dispatcher.InvokeAsync(() =>
-                    {
-                        if (_isShuttingDown) return;
-                        _needsSignIn = false;
-                        _snapshots.Add(result.Snapshot);
-                        _store.SaveSnapshots(_snapshots);
-                    });
+                    nextNeedsSignIn = false;
                 }
                 else
                 {
@@ -547,7 +549,7 @@ namespace NeMonitor
                         result.Message.IndexOf("login", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         result.Message.IndexOf("auth", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        _needsSignIn = true;
+                        nextNeedsSignIn = true;
                         syncNote = "Sync issue: sign in to agy CLI";
                     }
                     else if (!result.RateLimited)
@@ -559,6 +561,18 @@ namespace NeMonitor
                 await Dispatcher.InvokeAsync(() =>
                 {
                     if (_isShuttingDown) return;
+                    if (!string.IsNullOrWhiteSpace(result.AgyPath)) _lastKnownAgyPath = result.AgyPath;
+                    if (nextNeedsSignIn.HasValue) _needsSignIn = nextNeedsSignIn.Value;
+                    if (result.Success && result.Snapshot != null)
+                    {
+                        _snapshots.Add(result.Snapshot);
+                        if (_snapshots.Count > LocalStore.MaxStoredSnapshots)
+                        {
+                            _snapshots.Sort((a, b) => a.CapturedAtUtc.CompareTo(b.CapturedAtUtc));
+                            _snapshots.RemoveRange(0, _snapshots.Count - LocalStore.MaxStoredSnapshots);
+                        }
+                        PersistSnapshotsBackground();
+                    }
                     _mainWindow.SetSyncState(false, syncNote);
                     RecomputeAndBind();
                 });
@@ -579,6 +593,42 @@ namespace NeMonitor
             {
                 Interlocked.Exchange(ref _isSyncing, 0);
             }
+        }
+
+        private void PersistSnapshotsBackground()
+        {
+            var copy = new List<QuotaSnapshot>(_snapshots);
+            _ = Task.Run(() =>
+            {
+                try { _store.SaveSnapshots(copy); }
+                catch (Exception ex) { AppLogger.Error("Store", "Background snapshot save failed", ex); }
+            });
+        }
+
+        private void PersistLedgerBackground()
+        {
+            var copy = new Dictionary<string, SessionLedgerEntry>(_ledger.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in _ledger)
+            {
+                var e = kv.Value;
+                copy[kv.Key] = new SessionLedgerEntry
+                {
+                    SessionId = e.SessionId,
+                    Title = e.Title,
+                    FirstActivityUtc = e.FirstActivityUtc,
+                    LastActivityUtc = e.LastActivityUtc,
+                    RequestCount = e.RequestCount,
+                    InputTokens = e.InputTokens,
+                    CacheReadTokens = e.CacheReadTokens,
+                    OutputTokens = e.OutputTokens,
+                    PrimaryModel = e.PrimaryModel
+                };
+            }
+            _ = Task.Run(() =>
+            {
+                try { _store.SaveLifetimeLedger(copy); }
+                catch (Exception ex) { AppLogger.Error("Store", "Background ledger save failed", ex); }
+            });
         }
 
         private void OnSettingsChanged(AppSettings updated)

@@ -9,6 +9,7 @@ namespace NeMonitor.Services
 {
     public sealed class LocalStore
     {
+        public const int MaxStoredSnapshots = 2000;
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "NeUsageMonitor";
 
@@ -85,11 +86,11 @@ namespace NeMonitor.Services
         public void SaveSnapshots(List<QuotaSnapshot> snapshots)
         {
             List<QuotaSnapshot> toWrite;
-            if (snapshots.Count > 2000)
+            if (snapshots.Count > MaxStoredSnapshots)
             {
                 var copy = new List<QuotaSnapshot>(snapshots);
                 copy.Sort((a, b) => a.CapturedAtUtc.CompareTo(b.CapturedAtUtc));
-                toWrite = copy.GetRange(copy.Count - 2000, 2000);
+                toWrite = copy.GetRange(copy.Count - MaxStoredSnapshots, MaxStoredSnapshots);
             }
             else
             {
