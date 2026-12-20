@@ -7,6 +7,8 @@ namespace NeMonitor.Controls
     public sealed class ContinuousMeterBar : FrameworkElement
     {
         private static readonly Brush TrackBrush = FreezeBrush(Color.FromRgb(28, 34, 46));
+        private Color _cachedAccentColor;
+        private Brush? _cachedFillBrush;
 
         public static readonly DependencyProperty RemainingPercentProperty =
             DependencyProperty.Register(nameof(RemainingPercent), typeof(double), typeof(ContinuousMeterBar),
@@ -56,7 +58,13 @@ namespace NeMonitor.Controls
             if (frac <= 0.001) return;
 
             double fillW = Math.Min(w, Math.Max(barH, w * frac));
-            dc.DrawRoundedRectangle(FreezeBrush(AccentColor), null, new Rect(0, y, fillW, barH), r, r);
+            var accent = AccentColor;
+            if (_cachedFillBrush == null || _cachedAccentColor != accent)
+            {
+                _cachedAccentColor = accent;
+                _cachedFillBrush = FreezeBrush(accent);
+            }
+            dc.DrawRoundedRectangle(_cachedFillBrush, null, new Rect(0, y, fillW, barH), r, r);
         }
 
         private static Brush FreezeBrush(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }

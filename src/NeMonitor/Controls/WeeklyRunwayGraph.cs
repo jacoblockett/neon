@@ -32,6 +32,16 @@ namespace NeMonitor.Controls
         private static readonly Brush AxisTextBrush = FreezeBrush(Color.FromRgb(121, 133, 155));
         private static readonly Brush PrimaryTextBrush = FreezeBrush(Color.FromRgb(243, 246, 250));
         private static readonly Brush WhiteBrush = FreezeBrush(Color.FromRgb(255, 255, 255));
+        private static readonly Pen HoverRingPen = FreezePen(Color.FromRgb(243, 246, 250), 1.5, null);
+
+        private Color _cachedAccent;
+        private bool _hasCachedAccent;
+        private Brush _accentBrush = FreezeBrush(Color.FromRgb(0, 229, 153));
+        private Brush _floorBrush = FreezeBrush(Color.FromArgb(165, 0, 229, 153));
+        private LinearGradientBrush _areaGrad = null!;
+        private Pen _linePen = null!;
+        private Pen _projPen = null!;
+        private Pen _calloutPen = null!;
 
         public static readonly DependencyProperty ProjectionProperty =
             DependencyProperty.Register(nameof(Projection), typeof(RunoutProjection), typeof(WeeklyRunwayGraph),
@@ -184,6 +194,7 @@ namespace NeMonitor.Controls
             }
 
             GetKeyFractions(proj, out double nowFrac, out bool runsOutEarly, out double impactFrac);
+            EnsureAccentResources(AccentColor);
             double nowX = MapX(nowFrac);
             double nowY = MapY(proj.RemainingPercent);
             double impactX = MapX(impactFrac);
@@ -191,8 +202,7 @@ namespace NeMonitor.Controls
             // Subtle floor line after predicted runout (never shade the empty space above 0%)
             if (runsOutEarly && plotR - impactX > 2.0)
             {
-                var floorBrush = FreezeBrush(Color.FromArgb(165, AccentColor.R, AccentColor.G, AccentColor.B));
-                dc.DrawRectangle(floorBrush, null, new Rect(impactX, plotB - 0.9, plotR - impactX, 1.8));
+                dc.DrawRectangle(_floorBrush, null, new Rect(impactX, plotB - 0.9, plotR - impactX, 1.8));
             }
 
             // Build history polyline anchored cleanly at (0, 100%) up to Now
@@ -219,12 +229,7 @@ namespace NeMonitor.Controls
                 ctx.LineTo(new Point(history[history.Count - 1].X, plotB), true, false);
             }
             fillGeo.Freeze();
-            var areaGrad = new LinearGradientBrush(
-                Color.FromArgb(44, AccentColor.R, AccentColor.G, AccentColor.B),
-                Color.FromArgb(2, AccentColor.R, AccentColor.G, AccentColor.B),
-                new Point(0, 0), new Point(0, 1));
-            areaGrad.Freeze();
-            dc.DrawGeometry(areaGrad, null, fillGeo);
+            dc.DrawGeometry(_areaGrad, null, fillGeo);
 
             // Actual trajectory line (crisp 2px vector, zero bloated glow blob!)
             var lineGeo = new StreamGeometry();
@@ -234,25 +239,24 @@ namespace NeMonitor.Controls
                 for (int i = 1; i < history.Count; i++) ctx.LineTo(history[i], true, false);
             }
             lineGeo.Freeze();
-            dc.DrawGeometry(null, FreezePen(AccentColor, 2.1, null), lineGeo);
+            dc.DrawGeometry(null, _linePen, lineGeo);
 
             // Projected dashed curve from Now to either Impact (0%) or Reset (ProjectedRemainingAtResetPercent)
-            var projPen = FreezePen(Color.FromArgb(220, AccentColor.R, AccentColor.G, AccentColor.B), 1.6, new double[] { 4.5, 3.8 });
             if (runsOutEarly)
             {
-                DrawForecastCurve(dc, projPen, proj, nowX, nowY, impactX, plotB, MapX, MapY);
-                dc.DrawEllipse(FreezeBrush(AccentColor), null, new Point(impactX, plotB), 3.2, 3.2);
+                DrawForecastCurve(dc, _projPen, proj, nowX, nowY, impactX, plotB, MapX, MapY);
+                dc.DrawEllipse(_accentBrush, null, new Point(impactX, plotB), 3.2, 3.2);
 
                 // Zero-collision callout positioned cleanly ABOVE the impact point inside the plot
                 if (!_hoverCycleFrac.HasValue && proj.ProjectedRunoutUtc.HasValue)
                 {
                     string calloutText = Formatters.ShortDayClock(proj.ProjectedRunoutUtc.Value);
                     var callFt = new FormattedText(calloutText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                        SemiType, 10.5, FreezeBrush(AccentColor), dpi);
+                        SemiType, 10.5, _accentBrush, dpi);
 
                     double stemTopY = plotB - 18.0;
                     double stemX = Math.Round(impactX) + 0.5;
-                    dc.DrawLine(FreezePen(Color.FromArgb(145, AccentColor.R, AccentColor.G, AccentColor.B), 1.0, null),
+                    dc.DrawLine(_calloutPen,
                         new Point(stemX, plotB - 3.0), new Point(stemX, stemTopY));
 
                     double pillW = callFt.Width + 10.0;
@@ -263,7 +267,7 @@ namespace NeMonitor.Controls
                     double pillY = stemTopY - pillH;
                     if (pillY < plotT) pillY = plotT;
 
-                    dc.DrawRoundedRectangle(TooltipBg, FreezePen(Color.FromArgb(145, AccentColor.R, AccentColor.G, AccentColor.B), 1.0, null),
+                    dc.DrawRoundedRectangle(TooltipBg, _calloutPen,
                         new Rect(pillX, pillY, pillW, pillH), 4.0, 4.0);
                     dc.DrawText(callFt, new Point(pillX + 5.0, pillY + (pillH - callFt.Height) * 0.5));
                 }
@@ -272,14 +276,14 @@ namespace NeMonitor.Controls
             {
                 double endPct = proj.ProjectedRemainingAtResetPercent;
                 double endY = MapY(endPct);
-                DrawForecastCurve(dc, projPen, proj, nowX, nowY, plotR, endY, MapX, MapY);
-                dc.DrawEllipse(FreezeBrush(AccentColor), null, new Point(plotR, endY), 3.0, 3.0);
+                DrawForecastCurve(dc, _projPen, proj, nowX, nowY, plotR, endY, MapX, MapY);
+                dc.DrawEllipse(_accentBrush, null, new Point(plotR, endY), 3.0, 3.0);
 
                 if (!_hoverCycleFrac.HasValue)
                 {
                     string leftLbl = $"~{Math.Round(endPct):0}%";
                     var leftFt = new FormattedText(leftLbl, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                        SemiType, 10.5, FreezeBrush(AccentColor), dpi);
+                        SemiType, 10.5, _accentBrush, dpi);
                     double ly = endY - leftFt.Height - 5.0;
                     if (ly < plotT) ly = endY + 5.0;
                     dc.DrawText(leftFt, new Point(plotR - leftFt.Width, ly));
@@ -288,7 +292,7 @@ namespace NeMonitor.Controls
 
             // Clean crisp Now beacon dot (zero giant radial gradient fog!)
             dc.DrawEllipse(CanvasBg, null, new Point(nowX, nowY), 5.0, 5.0);
-            dc.DrawEllipse(FreezeBrush(AccentColor), null, new Point(nowX, nowY), 3.8, 3.8);
+            dc.DrawEllipse(_accentBrush, null, new Point(nowX, nowY), 3.8, 3.8);
             dc.DrawEllipse(WhiteBrush, null, new Point(nowX, nowY), 1.7, 1.7);
 
             // Consistent bottom X-axis timestamps: exact cycle start and exact reset time (never colliding!)
@@ -321,7 +325,7 @@ namespace NeMonitor.Controls
                     timeText = "Now";
                     valText = $"{Math.Round(proj.RemainingPercent):0}% left";
                     dc.DrawLine(CrosshairPen, new Point(hx, plotT), new Point(hx, plotB));
-                    dc.DrawEllipse(null, FreezePen(Color.FromRgb(243, 246, 250), 1.5, null), new Point(hx, hy), 5.5, 5.5);
+                    dc.DrawEllipse(null, HoverRingPen, new Point(hx, hy), 5.5, 5.5);
                 }
                 else if (_hoverSnap == HoverSnapKind.ProjectedEnd)
                 {
@@ -345,7 +349,7 @@ namespace NeMonitor.Controls
                         valText = $"~{Math.Round(endPct):0}% left";
                     }
                     dc.DrawLine(CrosshairPen, new Point(hx, plotT), new Point(hx, plotB));
-                    dc.DrawEllipse(null, FreezePen(Color.FromRgb(243, 246, 250), 1.5, null), new Point(hx, hy), 5.0, 5.0);
+                    dc.DrawEllipse(null, HoverRingPen, new Point(hx, hy), 5.0, 5.0);
                 }
                 else
                 {
@@ -355,7 +359,7 @@ namespace NeMonitor.Controls
                     timeText = FormatCycleFractionTime(proj, hFrac);
                     valText = hPct <= 0.2 ? "Empty" : $"{Math.Round(hPct):0}% left";
                     dc.DrawLine(CrosshairPen, new Point(hx, plotT), new Point(hx, plotB));
-                    dc.DrawEllipse(CanvasBg, FreezePen(Color.FromRgb(243, 246, 250), 1.5, null), new Point(hx, hy), 3.5, 3.5);
+                    dc.DrawEllipse(CanvasBg, HoverRingPen, new Point(hx, hy), 3.5, 3.5);
                 }
 
                 string pillText = $"{timeText}   {valText}";
@@ -406,47 +410,53 @@ namespace NeMonitor.Controls
             }
         }
 
+        private void EnsureAccentResources(Color accent)
+        {
+            if (_hasCachedAccent && _cachedAccent == accent) return;
+            _hasCachedAccent = true;
+            _cachedAccent = accent;
+            _accentBrush = FreezeBrush(accent);
+            _floorBrush = FreezeBrush(Color.FromArgb(165, accent.R, accent.G, accent.B));
+            var grad = new LinearGradientBrush(
+                Color.FromArgb(44, accent.R, accent.G, accent.B),
+                Color.FromArgb(2, accent.R, accent.G, accent.B),
+                new Point(0, 0), new Point(0, 1));
+            grad.Freeze();
+            _areaGrad = grad;
+            _linePen = FreezePen(accent, 2.1, null);
+            _projPen = FreezePen(Color.FromArgb(220, accent.R, accent.G, accent.B), 1.6, new double[] { 4.5, 3.8 });
+            _calloutPen = FreezePen(Color.FromArgb(145, accent.R, accent.G, accent.B), 1.0, null);
+        }
+
+        private static double? InterpolateSeries(IReadOnlyList<RunwayPoint>? series, double frac, double minResult = double.NegativeInfinity)
+        {
+            if (series == null || series.Count < 2) return null;
+            for (int i = 0; i < series.Count - 1; i++)
+            {
+                var a = series[i];
+                var b = series[i + 1];
+                if (frac >= a.CycleFraction && frac <= b.CycleFraction)
+                {
+                    double span = Math.Max(0.0001, b.CycleFraction - a.CycleFraction);
+                    double t = (frac - a.CycleFraction) / span;
+                    return Math.Max(minResult, a.RemainingPercent + (b.RemainingPercent - a.RemainingPercent) * t);
+                }
+            }
+            return Math.Max(minResult, series[series.Count - 1].RemainingPercent);
+        }
+
         private static double SampleCurvePercent(RunoutProjection proj, double frac, double nowFrac, bool runsOutEarly, double impactFrac)
         {
             if (frac <= nowFrac)
             {
-                var hist = proj.RunwayHistory;
-                if (hist != null && hist.Count >= 2)
-                {
-                    for (int i = 0; i < hist.Count - 1; i++)
-                    {
-                        var a = hist[i];
-                        var b = hist[i + 1];
-                        if (frac >= a.CycleFraction && frac <= b.CycleFraction)
-                        {
-                            double span = Math.Max(0.0001, b.CycleFraction - a.CycleFraction);
-                            double t = (frac - a.CycleFraction) / span;
-                            return a.RemainingPercent + (b.RemainingPercent - a.RemainingPercent) * t;
-                        }
-                    }
-                    return hist[hist.Count - 1].RemainingPercent;
-                }
-                return 100.0 + (proj.RemainingPercent - 100.0) * (frac / Math.Max(0.01, nowFrac));
+                return InterpolateSeries(proj.RunwayHistory, frac)
+                    ?? (100.0 + (proj.RemainingPercent - 100.0) * (frac / Math.Max(0.01, nowFrac)));
             }
 
             if (runsOutEarly && frac >= impactFrac) return 0.0;
 
-            var fc = proj.RunwayForecast;
-            if (fc != null && fc.Count >= 2)
-            {
-                for (int i = 0; i < fc.Count - 1; i++)
-                {
-                    var a = fc[i];
-                    var b = fc[i + 1];
-                    if (frac >= a.CycleFraction && frac <= b.CycleFraction)
-                    {
-                        double span = Math.Max(0.0001, b.CycleFraction - a.CycleFraction);
-                        double t = (frac - a.CycleFraction) / span;
-                        return Math.Max(0.0, a.RemainingPercent + (b.RemainingPercent - a.RemainingPercent) * t);
-                    }
-                }
-                return Math.Max(0.0, fc[fc.Count - 1].RemainingPercent);
-            }
+            double? fcVal = InterpolateSeries(proj.RunwayForecast, frac, 0.0);
+            if (fcVal.HasValue) return fcVal.Value;
 
             if (runsOutEarly)
             {
