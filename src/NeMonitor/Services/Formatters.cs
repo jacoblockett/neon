@@ -38,8 +38,8 @@ namespace NeMonitor.Services
         public static string HoursSpan(double hours)
         {
             if (hours < 1.0) return $"{Math.Max(1, (int)Math.Round(hours * 60.0))}m";
-            if (hours < 48.0) return $"{hours:0.#}h";
-            return $"{hours / 24.0:0.#}d";
+            if (hours < 48.0) return hours.ToString("0.#", CultureInfo.InvariantCulture) + "h";
+            return (hours / 24.0).ToString("0.#", CultureInfo.InvariantCulture) + "d";
         }
 
         public static string Percent(double value, int decimals = 1)
@@ -90,18 +90,6 @@ namespace NeMonitor.Services
             if (lower.Contains("gemini")) return "Gemini";
             if (lower.Contains("claude") || lower.Contains("gpt") || lower.Contains("third")) return "Claude & GPT";
             return label.Length > 16 ? label.Substring(0, 14) + ".." : label;
-        }
-
-        public static string ShortModelName(string model)
-        {
-            if (string.IsNullOrWhiteSpace(model)) return "Unknown";
-            string m = model.Trim().ToLowerInvariant();
-            if (m.Contains("neon")) return m.Contains("xhigh") ? "Gemini Neon XHigh" : m.Contains("high") ? "Gemini Neon High" : m.Contains("low") ? "Gemini Neon Low" : "Gemini Neon";
-            if (m.Contains("carbon")) return m.Contains("high") ? "Gemini Carbon High" : m.Contains("low") ? "Gemini Carbon Low" : "Gemini Carbon";
-            if (m.Contains("hydrogen")) return m.Contains("high") ? "Gemini Hydrogen High" : m.Contains("low") ? "Gemini Hydrogen Low" : "Gemini Hydrogen";
-            if (m.Contains("claude")) return "Claude";
-            if (m.Contains("gpt")) return "GPT";
-            return model.Length > 24 ? model.Substring(0, 22) + ".." : model;
         }
     }
 }

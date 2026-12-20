@@ -21,7 +21,6 @@ namespace NeMonitor.Services
         private static extern bool DeleteObject(IntPtr hObject);
 
         public static readonly Color BrandNeonPink = Color.FromArgb(255, 46, 126); // #FF2E7E
-        public static readonly Color BrandCyan = Color.FromArgb(56, 189, 248);     // #38BDF8
         public static readonly Color BrandGreen = Color.FromArgb(0, 229, 153);     // #00E599
         public static readonly Color MildBlue = Color.FromArgb(56, 189, 248);      // #38BDF8
         public static readonly Color WatchAmber = Color.FromArgb(251, 191, 36);    // #FBBF24
