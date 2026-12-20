@@ -795,12 +795,22 @@ namespace NeMonitor.Tests
         {
             var now = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
             var reset = now.AddDays(4);
+            var latest = MakeSnap(now, 0.78, reset, 0.88, now.AddHours(3));
+            latest.Groups.Add(new QuotaGroup
+            {
+                Id = "claude-and-gpt-models",
+                Description = "Claude and GPT models",
+                Buckets = new List<QuotaBucket>
+                {
+                    new QuotaBucket { Id = "weekly", RemainingFraction = 0.25, ResetTimeUtc = reset }
+                }
+            });
             var snaps = new List<QuotaSnapshot>
             {
                 MakeSnap(now.AddHours(-12), 0.80, reset, 0.90, now.AddHours(3)),
                 new QuotaSnapshot
                 {
-                    CapturedAtUtc = now,
+                    CapturedAtUtc = now.AddHours(-6),
                     Source = "agy-cli",
                     Groups = new List<QuotaGroup>
                     {
@@ -810,17 +820,19 @@ namespace NeMonitor.Tests
                             Description = "Claude and GPT models",
                             Buckets = new List<QuotaBucket>
                             {
-                                new QuotaBucket { Id = "weekly", RemainingFraction = 0.25, ResetTimeUtc = reset }
+                                new QuotaBucket { Id = "weekly", RemainingFraction = 0.30, ResetTimeUtc = reset }
                             }
                         }
                     }
-                }
+                },
+                latest
             };
             var settings = new AppSettings { SelectedGroupId = "gemini-models" };
             var r = AnalyticsEngine.Compute(new List<TokenEvent>(), new List<SessionSummary>(), snaps,
                 new Dictionary<string, SessionLedgerEntry>(), settings, now);
-            Assert(Math.Abs(r.Weekly.RemainingPercent - 80.0) < 0.01,
-                $"Expected gemini-models to stay at 80% from matching snapshot, got {r.Weekly.RemainingPercent}%");
+            Assert(r.SelectedGroupId == "gemini-models", $"Expected gemini-models, got {r.SelectedGroupId}");
+            Assert(r.Weekly.SampleCount == 2,
+                $"Expected only 2 matching gemini-models snapshots (not claude-only snapshot), got {r.Weekly.SampleCount}");
         }
 
         private static void TestScalePerformance()
