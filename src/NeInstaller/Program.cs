@@ -508,7 +508,7 @@ namespace NeInstaller
                 }
             };
 
-            // Top Neovim-style header bar
+            // Top Neon header bar
             Panel header = new Panel();
             header.Location = new Point(1, 1);
             header.Size = new Size(466, 74);
@@ -674,7 +674,11 @@ namespace NeInstaller
                     fbd.Description = "Choose where to install Neon";
                     if (fbd.ShowDialog(this) == DialogResult.OK)
                     {
-                        _dirBox.Text = Path.Combine(fbd.SelectedPath, "NeUsageMonitor");
+                        string chosen = fbd.SelectedPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                        string leaf = Path.GetFileName(chosen);
+                        bool alreadyNamed = string.Equals(leaf, "NeUsageMonitor", StringComparison.OrdinalIgnoreCase) ||
+                                            string.Equals(leaf, "Neon", StringComparison.OrdinalIgnoreCase);
+                        _dirBox.Text = alreadyNamed ? chosen : Path.Combine(chosen, "NeUsageMonitor");
                     }
                 }
             };
@@ -793,12 +797,12 @@ namespace NeInstaller
                 {
                     Action<int, string> report = delegate(int pct, string msg)
                     {
-                        this.BeginInvoke(new MethodInvoker(delegate
+                        SafeUiInvoke(delegate
                         {
                             _statusLabel.Text = msg;
                             int w = (int)Math.Round(432.0 * Math.Max(0, Math.Min(100, pct)) / 100.0);
                             _progressFill.Width = w;
-                        }));
+                        });
                     };
 
                     if (_opts.Uninstall)
@@ -811,7 +815,7 @@ namespace NeInstaller
                     }
 
                     InstallerCore.SaveLog(_opts.LogPath, log);
-                    this.BeginInvoke(new MethodInvoker(delegate
+                    SafeUiInvoke(delegate
                     {
                         _completed = true;
                         _statusLabel.ForeColor = _opts.Uninstall ? AccentCritical : AccentGood;
@@ -819,21 +823,29 @@ namespace NeInstaller
                         _primaryBtn.Enabled = true;
                         _cancelBtn.Text = "Close";
                         _cancelBtn.Enabled = true;
-                    }));
+                    });
                 }
                 catch (Exception ex)
                 {
                     InstallerCore.LogLine(log, "ERROR: " + ex.Message);
                     InstallerCore.SaveLog(_opts.LogPath, log);
-                    this.BeginInvoke(new MethodInvoker(delegate
+                    SafeUiInvoke(delegate
                     {
                         _statusLabel.ForeColor = AccentCritical;
                         _statusLabel.Text = "Failed: " + ex.Message;
                         _primaryBtn.Enabled = true;
                         _cancelBtn.Enabled = true;
-                    }));
+                    });
                 }
             });
+        }
+
+        private void SafeUiInvoke(Action action)
+        {
+            if (this.IsDisposed || !this.IsHandleCreated) return;
+            try { this.BeginInvoke(new MethodInvoker(action)); }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
         }
 
         private Panel MakeCard(Point loc, Size size)
