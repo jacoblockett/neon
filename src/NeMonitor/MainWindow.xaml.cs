@@ -53,7 +53,7 @@ namespace NeMonitor
             PrimaryView.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
             DetailsView.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             DetailsToggleBtn.Content = open ? "Overview" : "Details";
-            DetailsToggleBtn.ToolTip = open ? "Back to main overview" : "View pace math, local tokens, and hourly drain";
+            DetailsToggleBtn.ToolTip = open ? "Back to main overview" : "View pace math and local tokens";
         }
 
         public void SimulateRunwayHover(double? cycleFraction)
@@ -184,7 +184,7 @@ namespace NeMonitor
             var w = report.Weekly;
             if (w.HasData && w.BurnPercentPerHour > 0.0001)
             {
-                DetBurnRate.Text = $"{w.DailyBurnPercent:0.0}% / day ({w.BurnPercentPerHour:0.00}% / hr)";
+                DetBurnRate.Text = $"{w.DailyBurnPercent:0.0}% / day";
                 DetSafeBudget.Text = w.SafeDailyBudgetPercent.HasValue ? $"{w.SafeDailyBudgetPercent.Value:0.0}% / day" : "--";
             }
             else
@@ -218,22 +218,6 @@ namespace NeMonitor
             DetLifeIn.Text = Formatters.CompactTokens(report.LifetimeTokens.InputTokens);
             DetLifeCache.Text = Formatters.CompactTokens(report.LifetimeTokens.CacheReadTokens);
             DetLifeOut.Text = Formatters.CompactTokens(report.LifetimeTokens.OutputTokens);
-
-            // Normalized hourly drain (task-size adjusted: weekly quota % per 1M effective tokens)
-            if (report.CanCompareDrainByHour && report.LowestCostActiveHour.HasValue && report.HighestCostActiveHour.HasValue)
-            {
-                DrainCalibratedPanel.Visibility = Visibility.Visible;
-                DrainCalibratingRow.Visibility = Visibility.Collapsed;
-                DetLightestHour.Text = $"{Formatters.Hour12(report.LowestCostActiveHour.Value)} ({report.LowestCostMultiplier:0.0}x avg)";
-                DetHeaviestHour.Text = $"{Formatters.Hour12(report.HighestCostActiveHour.Value)} ({report.HighestCostMultiplier:0.0}x avg)";
-            }
-            else
-            {
-                DrainCalibratedPanel.Visibility = Visibility.Collapsed;
-                DrainCalibratingRow.Visibility = Visibility.Visible;
-                int have = Math.Min(6, report.ActiveDrainSampleCount);
-                DetDrainStatus.Text = $"Calibrating ({have} of 6 active hours)";
-            }
         }
 
         private void UpdateHeaderState()

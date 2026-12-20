@@ -226,7 +226,7 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button x:Name="DetailsToggleBtn" Style="{StaticResource HeaderTextBtn}"
                                 Content="Details" Click="OnDetailsToggleClick" Margin="0,0,2,0"
-                                ToolTip="View pace math, local tokens, and hourly drain" />
+                                ToolTip="View pace math and local tokens" />
                         <Button x:Name="RefreshBtn" Style="{StaticResource IconBtn}" Click="OnRefreshClick"
                                 Margin="0,0,1,0" ToolTip="Check quota now (auto-checks every 5 min while active)">
                             <Path Width="13.5" Height="13.5" Stretch="Uniform"
@@ -425,27 +425,6 @@
                     <TextBlock x:Name="DetLifeIn" Grid.Column="1" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
                     <TextBlock x:Name="DetLifeCache" Grid.Column="2" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
                     <TextBlock x:Name="DetLifeOut" Grid.Column="3" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
-                </Grid>
-
-                <Rectangle Height="1" Fill="{StaticResource BorderHairline}" Margin="0,11,0,10" />
-
-                <!-- Section 3: Normalized quota cost by working hour -->
-                <TextBlock Text="Quota cost by hour" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
-
-                <StackPanel x:Name="DrainCalibratedPanel" Visibility="Collapsed">
-                    <Grid Margin="0,2.5">
-                        <TextBlock Text="Lightest drain" FontSize="12" Foreground="{StaticResource TextMuted}" />
-                        <TextBlock x:Name="DetLightestHour" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource AccentGood}" HorizontalAlignment="Right" />
-                    </Grid>
-                    <Grid Margin="0,2.5">
-                        <TextBlock Text="Heaviest drain" FontSize="12" Foreground="{StaticResource TextMuted}" />
-                        <TextBlock x:Name="DetHeaviestHour" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource AccentWatch}" HorizontalAlignment="Right" />
-                    </Grid>
-                </StackPanel>
-
-                <Grid x:Name="DrainCalibratingRow" Margin="0,2.5">
-                    <TextBlock Text="Status" FontSize="12" Foreground="{StaticResource TextMuted}" />
-                    <TextBlock x:Name="DetDrainStatus" Text="Calibrating" FontSize="12" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
                 </Grid>
             </StackPanel>
 

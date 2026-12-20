@@ -121,7 +121,6 @@ namespace NeMonitor.Services
             }
 
             var weeklyPaired = BuildCleanPairedIntervals(sortedSnapshots, report.SelectedGroupId, "weekly", eventTimestamps, prefixInput, prefixCache, prefixOutput, prefixEffective);
-            var fiveHourPaired = BuildCleanPairedIntervals(sortedSnapshots, report.SelectedGroupId, "5-hour", eventTimestamps, prefixInput, prefixCache, prefixOutput, prefixEffective);
             double[] activeHourWeights = ComputeHourlyActivityWeights(sortedEvents, nowUtc);
             double[] uniformHourWeights = CreateUniformHourWeights();
 
@@ -171,8 +170,7 @@ namespace NeMonitor.Services
                 prefixEffective,
                 nowUtc);
 
-            var drainIntervals = weeklyPaired.Count >= 6 ? weeklyPaired : fiveHourPaired;
-            ComputeActiveHoursAnalysis(report, sortedEvents, drainIntervals);
+            ComputeActiveHoursAnalysis(report, sortedEvents);
             BuildWarnings(report, nowUtc);
 
             return report;
@@ -1188,8 +1186,7 @@ namespace NeMonitor.Services
 
         private static void ComputeActiveHoursAnalysis(
             UsageReport report,
-            IReadOnlyList<TokenEvent> events,
-            IReadOnlyList<PairedInterval> intervals)
+            IReadOnlyList<TokenEvent> events)
         {
             var hourIn = new long[24];
             var hourCache = new long[24];
@@ -1233,57 +1230,13 @@ namespace NeMonitor.Services
                 isActive[h] = totalTokensAll > 0 && hTotal >= minTokenShare && hourReq[h] >= minReq && hourDays[h].Count >= minDays;
             }
 
-            // Collect clean paired drain rates strictly inside genuine active hours
-            var hourRates = new List<double>[24];
-            for (int h = 0; h < 24; h++) hourRates[h] = new List<double>();
-            var validActiveRates = new List<double>();
-
-            foreach (var iv in intervals)
-            {
-                if (iv.DurationHours < 0.5 || iv.DurationHours > 4.0) continue;
-                if (iv.ConsumedPercent < 0.5 || iv.EffectiveTokens < 25_000) continue;
-
-                var midLocal = iv.StartUtc.AddTicks((iv.EndUtc - iv.StartUtc).Ticks / 2).ToLocalTime();
-                int h = midLocal.Hour;
-                if (!isActive[h]) continue; // Never evaluate sleeping/dead hours
-
-                double ratePerMillion = iv.ConsumedPercent / (iv.EffectiveTokens / 1_000_000.0);
-                if (double.IsNaN(ratePerMillion) || double.IsInfinity(ratePerMillion) || ratePerMillion <= 0) continue;
-
-                hourRates[h].Add(ratePerMillion);
-                validActiveRates.Add(ratePerMillion);
-            }
-
-            int hoursWithEnoughSamples = 0;
-            for (int h = 0; h < 24; h++)
-            {
-                if (hourRates[h].Count >= 2) hoursWithEnoughSamples++;
-            }
-
-            report.ActiveDrainSampleCount = validActiveRates.Count;
-            bool canCompare = validActiveRates.Count >= 6 && hoursWithEnoughSamples >= 2;
-            report.CanCompareDrainByHour = canCompare;
-            double medianRate = canCompare ? Median(validActiveRates) : 0.0;
-
             int? busiestActive = null;
             long busiestTok = 0;
-            int? lowestCost = null;
-            double lowestMult = double.MaxValue;
-            int? highestCost = null;
-            double highestMult = 0.0;
 
             for (int h = 0; h < 24; h++)
             {
                 long tot = hourIn[h] + hourCache[h] + hourOut[h];
                 long denom = hourIn[h] + hourCache[h];
-                double? mult = null;
-
-                if (canCompare && isActive[h] && hourRates[h].Count >= 2 && medianRate > 0)
-                {
-                    mult = Median(hourRates[h]) / medianRate;
-                    if (mult.Value < lowestMult) { lowestMult = mult.Value; lowestCost = h; }
-                    if (mult.Value > highestMult) { highestMult = mult.Value; highestCost = h; }
-                }
 
                 if (isActive[h] && tot > busiestTok)
                 {
@@ -1299,9 +1252,7 @@ namespace NeMonitor.Services
                     RequestCount = hourReq[h],
                     ActiveDayCount = hourDays[h].Count,
                     CacheHitRatio = denom > 0 ? (double)hourCache[h] / denom : 0.0,
-                    IsActiveHour = isActive[h],
-                    DrainMultiplier = mult,
-                    DrainSampleCount = hourRates[h].Count
+                    IsActiveHour = isActive[h]
                 });
             }
 
@@ -1316,10 +1267,6 @@ namespace NeMonitor.Services
                 }
             }
             report.BusiestActiveHour = busiestActive;
-            report.LowestCostActiveHour = lowestCost;
-            report.LowestCostMultiplier = lowestCost.HasValue ? lowestMult : (double?)null;
-            report.HighestCostActiveHour = highestCost;
-            report.HighestCostMultiplier = highestCost.HasValue ? highestMult : (double?)null;
 
             // Compute contiguous active waking window (supports wrap past midnight)
             if (FindLongestCircularRun(isActive, out int startH, out int endH))
@@ -1335,23 +1282,6 @@ namespace NeMonitor.Services
             else
             {
                 report.ActiveWindowSummary = "No local activity yet";
-            }
-
-            if (canCompare && lowestCost.HasValue && highestCost.HasValue && highestMult >= lowestMult + 0.15)
-            {
-                report.HourlyInsightNote = $"Among active hours: cheapest ~{Formatters.Hour12(lowestCost.Value)} ({lowestMult:0.0}x), heaviest ~{Formatters.Hour12(highestCost.Value)} ({highestMult:0.0}x).";
-            }
-            else if (canCompare)
-            {
-                report.HourlyInsightNote = "Cost per token is fairly even across your active hours.";
-            }
-            else if (busiestActive.HasValue)
-            {
-                report.HourlyInsightNote = $"Bright bars are your active hours (busiest {Formatters.Hour12(busiestActive.Value)}). Cost comparison needs 6+ active-hour polls.";
-            }
-            else
-            {
-                report.HourlyInsightNote = "Activity bars populate automatically as you use Antigravity.";
             }
         }
 
@@ -1421,17 +1351,6 @@ namespace NeMonitor.Services
                     Severity = report.FiveHour.Severity,
                     Title = $"5-Hour: {report.FiveHour.VerdictHeadline}",
                     Detail = report.FiveHour.VerdictDetail
-                });
-            }
-
-            if (report.CanCompareDrainByHour && report.HighestCostActiveHour.HasValue && report.HighestCostMultiplier.HasValue && report.HighestCostMultiplier.Value >= 1.35)
-            {
-                w.Add(new DrainWarning
-                {
-                    Kind = WarningKind.DrainAnomaly,
-                    Severity = report.HighestCostMultiplier.Value >= 1.65 ? RunoutSeverity.HighRisk : RunoutSeverity.Watch,
-                    Title = $"Higher quota cost around {Formatters.Hour12(report.HighestCostActiveHour.Value)} ({report.HighestCostMultiplier.Value:0.0}x)",
-                    Detail = "Drains faster per weighted token compared to your active-hour median."
                 });
             }
 

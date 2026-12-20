@@ -17,7 +17,6 @@ namespace NeMonitor.Models
     public enum WarningKind
     {
         Runout = 0,
-        DrainAnomaly = 1,
         SyncLag = 2
     }
 
@@ -209,8 +208,6 @@ namespace NeMonitor.Models
         public int ActiveDayCount { get; set; }
         public double CacheHitRatio { get; set; }
         public bool IsActiveHour { get; set; }
-        public double? DrainMultiplier { get; set; }
-        public int DrainSampleCount { get; set; }
     }
 
     public sealed class DrainWarning
@@ -243,22 +240,15 @@ namespace NeMonitor.Models
         public double WeightedDailyCacheTokens { get; set; }
         public double WeightedDailyOutputTokens { get; set; }
         public double SimpleAvgDailyTokens { get; set; }
-        public int ActiveDrainSampleCount { get; set; }
         public TokenVsRegisteredSummary TokenSplit { get; set; } = new TokenVsRegisteredSummary();
         public List<ModelUsageRow> Models { get; set; } = new List<ModelUsageRow>();
         public List<SessionSummary> Sessions { get; set; } = new List<SessionSummary>();
         public List<HourlyProfilePoint> HourlyProfile { get; set; } = new List<HourlyProfilePoint>();
-        public bool CanCompareDrainByHour { get; set; }
         public int ActiveDaysObserved { get; set; }
         public int? ActiveStartHour { get; set; }
         public int? ActiveEndHour { get; set; }
         public int? BusiestActiveHour { get; set; }
-        public int? LowestCostActiveHour { get; set; }
-        public double? LowestCostMultiplier { get; set; }
-        public int? HighestCostActiveHour { get; set; }
-        public double? HighestCostMultiplier { get; set; }
         public string ActiveWindowSummary { get; set; } = "Gathering activity";
-        public string HourlyInsightNote { get; set; } = "Token volume by local hour.";
         public List<DrainWarning> Warnings { get; set; } = new List<DrainWarning>();
         public int TotalRequestsScanned { get; set; }
         public int TotalSessionsScanned { get; set; }
