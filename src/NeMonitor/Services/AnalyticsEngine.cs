@@ -1444,8 +1444,7 @@ namespace NeMonitor.Services
 
         private static QuotaBucket? FindBucket(QuotaSnapshot snap, string groupId, string bucketId)
         {
-            var group = snap.Groups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.OrdinalIgnoreCase))
-                        ?? snap.Groups.FirstOrDefault();
+            var group = snap.Groups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.OrdinalIgnoreCase));
             if (group == null) return null;
             return group.Buckets.FirstOrDefault(b => string.Equals(b.Id, bucketId, StringComparison.OrdinalIgnoreCase));
         }
