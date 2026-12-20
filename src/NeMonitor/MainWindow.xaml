@@ -1,0 +1,507 @@
+<Window x:Class="NeMonitor.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:NeMonitor.Controls"
+        Title="Neon"
+        Width="372"
+        SizeToContent="Height"
+        MinHeight="402"
+        MaxHeight="600"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True"
+        Background="{StaticResource BgCanvas}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        KeyDown="OnWindowKeyDown"
+        Deactivated="OnWindowDeactivated">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0"
+                      ResizeBorderThickness="0"
+                      GlassFrameThickness="1"
+                      CornerRadius="12" />
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <Style x:Key="IconBtn" TargetType="Button">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource BgElevated}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BorderStrong}" />
+                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="HeaderTextBtn" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource TextMuted}" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource BgElevated}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BorderHairline}" />
+                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ChoicePill" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource TextMuted}" />
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="5" Padding="10,4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource BrandNeonTint}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BrandNeon}" />
+                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="NeonSwitch" TargetType="ToggleButton">
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Grid>
+                            <Border x:Name="Track" Background="#1B202C" BorderBrush="{StaticResource BorderStrong}" BorderThickness="1" CornerRadius="10" />
+                            <Ellipse x:Name="Knob" Width="14" Height="14" Fill="{StaticResource TextSecondary}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="3,0,0,0" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{StaticResource AccentGoodTint}" />
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource AccentGood}" />
+                                <Setter TargetName="Knob" Property="Fill" Value="{StaticResource AccentGood}" />
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource TextSecondary}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryCtaBtn" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource BrandNeonTint}" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BrandNeon}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource BrandNeon}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="QuitBtn" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentCriticalTint}" />
+                                <Setter Property="Foreground" Value="{StaticResource AccentCritical}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- Single unified matte obsidian chassis (no nested boxes, no footer clutter) -->
+    <Border Background="{StaticResource BgCanvas}"
+            BorderBrush="{StaticResource BorderHairline}"
+            BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="1" />
+                <RowDefinition Height="44" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Rectangle Grid.Row="0" Fill="{StaticResource BorderTopSpecular}" />
+
+            <!-- Quiet Instrument Header -->
+            <Border Grid.Row="1" Background="{StaticResource BgCanvas}"
+                    Padding="20,0,12,0" MouseLeftButtonDown="OnHeaderMouseDown">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Image x:Name="HeaderIconImage" Width="22" Height="22"
+                               RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,8,0" />
+                        <TextBlock Text="Neon" FontFamily="Segoe UI" FontSize="14.5" FontWeight="Bold"
+                                   Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="HeaderStateText" Text="" FontSize="11"
+                                   Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="9,1,0,0" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button x:Name="DetailsToggleBtn" Style="{StaticResource HeaderTextBtn}"
+                                Content="Details" Click="OnDetailsToggleClick" Margin="0,0,2,0"
+                                ToolTip="View pace math, local tokens, and hourly drain" />
+                        <Button x:Name="RefreshBtn" Style="{StaticResource IconBtn}" Click="OnRefreshClick"
+                                Margin="0,0,1,0" ToolTip="Check quota now (auto-checks every 5 min while active)">
+                            <Path Width="13.5" Height="13.5" Stretch="Uniform"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  Data="M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z" />
+                        </Button>
+                        <Button x:Name="GearBtn" Style="{StaticResource IconBtn}" Click="OnGearClick"
+                                ToolTip="Settings">
+                            <Path Width="14" Height="14" Stretch="Uniform"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  Data="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- PRIMARY FACE -->
+            <StackPanel x:Name="PrimaryView" Grid.Row="2" Margin="20,8,20,20">
+
+                <!-- Conditional inline warning ONLY when sync actually fails or data is stale -->
+                <Border x:Name="SyncWarningBanner" Margin="0,0,0,10" Visibility="Collapsed"
+                        Background="{StaticResource AccentWatchTint}" BorderBrush="{StaticResource AccentWatch}"
+                        BorderThickness="1" CornerRadius="6" Padding="10,6">
+                    <TextBlock x:Name="SyncWarningText" FontSize="11.5" Foreground="{StaticResource TextPrimary}" TextWrapping="Wrap" />
+                </Border>
+
+                <!-- Hero Weekly Readout -->
+                <Grid>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                        <TextBlock x:Name="HeroPctText" Text="--" FontSize="42" FontWeight="Bold"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="{StaticResource TextPrimary}" LineHeight="42" />
+                        <TextBlock x:Name="HeroPctSuffix" Text="weekly left" FontSize="12.5"
+                                   Foreground="{StaticResource TextMuted}" VerticalAlignment="Bottom" Margin="7,0,0,7" />
+                    </StackPanel>
+                    <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,6">
+                        <TextBlock x:Name="HeroStatusText" Text="Syncing" FontSize="13.5" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Right" />
+                        <TextBlock x:Name="HeroResetText" Text="" FontSize="11.5"
+                                   Foreground="{StaticResource TextMuted}" HorizontalAlignment="Right" Margin="0,1,0,0" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Seamless Burn-Down Runway (no double container, no glow blob, zero label collisions) -->
+                <controls:WeeklyRunwayGraph x:Name="RunwayGraph" Height="128" Margin="0,10,0,0" />
+
+                <!-- Sign-in prompt (only shown if agy requests login) -->
+                <Border x:Name="SignInBanner" Margin="0,12,0,0" Visibility="Collapsed"
+                        Background="{StaticResource BrandNeonTint}"
+                        BorderBrush="{StaticResource BrandNeon}"
+                        BorderThickness="1" CornerRadius="8" Padding="12,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Sign in to agy CLI to see live quota."
+                                   FontSize="12" Foreground="{StaticResource TextPrimary}"
+                                   TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <Button Grid.Column="1" Style="{StaticResource PrimaryCtaBtn}" Content="Sign in" Click="OnSignInClick" />
+                    </Grid>
+                </Border>
+
+                <!-- Natural Human Two-Column Action Row -->
+                <Grid x:Name="ActionRow" Margin="0,16,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock x:Name="PaceLeftLabel" Text="Runs out in" FontSize="11.5" Foreground="{StaticResource TextMuted}" />
+                        <TextBlock x:Name="PaceLeftValue" Text="--" FontSize="17" FontWeight="Bold"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="{StaticResource TextPrimary}" Margin="0,2,0,0" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                        <TextBlock x:Name="ActionLabel" Text="To last all week" FontSize="11.5" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Right" />
+                        <TextBlock x:Name="ActionValue" Text="--" FontSize="17" FontWeight="Bold"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="{StaticResource AccentGood}" HorizontalAlignment="Right" Margin="0,2,0,0" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Hairline Divider -->
+                <Rectangle Height="1" Fill="{StaticResource BorderHairline}" Margin="0,17,0,14" />
+
+                <!-- Unified Continuous 5-Hour Limit Meter -->
+                <Grid>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="5-hour limit" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextSecondary}" />
+                        <TextBlock x:Name="FiveHourPctText" Text="--" FontSize="12.5" FontWeight="Bold"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="{StaticResource TextPrimary}" Margin="8,0,0,0" />
+                    </StackPanel>
+                    <TextBlock x:Name="FiveHourResetText" Text="" FontSize="11.5"
+                               Foreground="{StaticResource TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+                <controls:ContinuousMeterBar x:Name="FiveHourMeter" Height="10" Margin="0,8,0,0" />
+            </StackPanel>
+
+            <!-- SECONDARY DETAILS VIEW (clean hairline sections, zero repeated subscripts, In/Cached/Out table) -->
+            <StackPanel x:Name="DetailsView" Grid.Row="2" Margin="20,6,20,16" Visibility="Collapsed">
+
+                <!-- Section 1: Weekly pace -->
+                <TextBlock Text="Weekly pace" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
+                <Grid Margin="0,2.5">
+                    <TextBlock Text="Current burn rate" FontSize="12" Foreground="{StaticResource TextMuted}" />
+                    <TextBlock x:Name="DetBurnRate" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Right" />
+                </Grid>
+                <Grid Margin="0,2.5">
+                    <TextBlock Text="Safe daily budget" FontSize="12" Foreground="{StaticResource TextMuted}" />
+                    <TextBlock x:Name="DetSafeBudget" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Right" />
+                </Grid>
+                <Grid Margin="0,2.5">
+                    <TextBlock Text="Weekly quota cost" FontSize="12" Foreground="{StaticResource TextMuted}" />
+                    <TextBlock x:Name="DetWeeklyCost" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                </Grid>
+
+                <Rectangle Height="1" Fill="{StaticResource BorderHairline}" Margin="0,11,0,10" />
+
+                <!-- Section 2: Local tokens (In / Cached / Out table) -->
+                <Grid Margin="0,0,0,5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="58" />
+                        <ColumnDefinition Width="62" />
+                        <ColumnDefinition Width="54" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Local tokens" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" />
+                    <TextBlock Grid.Column="1" Text="In" FontSize="11" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="Cached" FontSize="11" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="Out" FontSize="11" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+
+                <Grid Margin="0,2.5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="58" />
+                        <ColumnDefinition Width="62" />
+                        <ColumnDefinition Width="54" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Today" FontSize="12" Foreground="{StaticResource TextMuted}" />
+                    <TextBlock x:Name="DetTodayIn" Grid.Column="1" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="DetTodayCache" Grid.Column="2" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="DetTodayOut" Grid.Column="3" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Right" />
+                </Grid>
+
+                <Grid Margin="0,2.5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="58" />
+                        <ColumnDefinition Width="62" />
+                        <ColumnDefinition Width="54" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Daily average" FontSize="12" Foreground="{StaticResource TextMuted}" />
+                    <TextBlock x:Name="DetAvgIn" Grid.Column="1" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="DetAvgCache" Grid.Column="2" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="DetAvgOut" Grid.Column="3" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                </Grid>
+
+                <Grid Margin="0,2.5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="58" />
+                        <ColumnDefinition Width="62" />
+                        <ColumnDefinition Width="54" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Past 7 days" FontSize="12" Foreground="{StaticResource TextMuted}" />
+                    <TextBlock x:Name="Det7dIn" Grid.Column="1" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="Det7dCache" Grid.Column="2" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="Det7dOut" Grid.Column="3" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                </Grid>
+
+                <Grid Margin="0,2.5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="58" />
+                        <ColumnDefinition Width="62" />
+                        <ColumnDefinition Width="54" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Past 30 days" FontSize="12" Foreground="{StaticResource TextMuted}" />
+                    <TextBlock x:Name="Det30dIn" Grid.Column="1" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="Det30dCache" Grid.Column="2" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="Det30dOut" Grid.Column="3" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                </Grid>
+
+                <Grid Margin="0,2.5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="58" />
+                        <ColumnDefinition Width="62" />
+                        <ColumnDefinition Width="54" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="All time" FontSize="12" Foreground="{StaticResource TextMuted}" />
+                    <TextBlock x:Name="DetLifeIn" Grid.Column="1" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="DetLifeCache" Grid.Column="2" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="DetLifeOut" Grid.Column="3" Text="--" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                </Grid>
+
+                <Rectangle Height="1" Fill="{StaticResource BorderHairline}" Margin="0,11,0,10" />
+
+                <!-- Section 3: Normalized quota cost by working hour -->
+                <TextBlock Text="Quota cost by hour" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
+
+                <StackPanel x:Name="DrainCalibratedPanel" Visibility="Collapsed">
+                    <Grid Margin="0,2.5">
+                        <TextBlock Text="Lightest drain" FontSize="12" Foreground="{StaticResource TextMuted}" />
+                        <TextBlock x:Name="DetLightestHour" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource AccentGood}" HorizontalAlignment="Right" />
+                    </Grid>
+                    <Grid Margin="0,2.5">
+                        <TextBlock Text="Heaviest drain" FontSize="12" Foreground="{StaticResource TextMuted}" />
+                        <TextBlock x:Name="DetHeaviestHour" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource AccentWatch}" HorizontalAlignment="Right" />
+                    </Grid>
+                </StackPanel>
+
+                <Grid x:Name="DrainCalibratingRow" Margin="0,2.5">
+                    <TextBlock Text="Status" FontSize="12" Foreground="{StaticResource TextMuted}" />
+                    <TextBlock x:Name="DetDrainStatus" Text="Calibrating" FontSize="12" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right" />
+                </Grid>
+            </StackPanel>
+
+            <!-- Minimal Inline Settings Drawer (no duplicate Refresh button) -->
+            <Grid x:Name="SettingsOverlay" Grid.Row="2" Visibility="Collapsed">
+                <Border Background="{StaticResource OverlayScrim}" MouseLeftButtonDown="OnOverlayScrimClick" />
+                <Border Width="244" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,10,0"
+                        Background="{StaticResource BgDrawer}" BorderBrush="{StaticResource BorderStrong}"
+                        BorderThickness="1" CornerRadius="10" Padding="14,12">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <TextBlock Text="Settings" FontSize="13.5" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
+                            <Button Style="{StaticResource IconBtn}" Width="24" Height="24" HorizontalAlignment="Right" Click="OnCloseDrawerClick" ToolTip="Close settings">
+                                <TextBlock Text="&#x2715;" FontSize="11" Foreground="{StaticResource TextSecondary}" />
+                            </Button>
+                        </Grid>
+
+                        <StackPanel x:Name="DrawerGroupSection" Margin="0,0,0,11" Visibility="Collapsed">
+                            <TextBlock Text="Model group" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,0,5" />
+                            <Border Background="{StaticResource BgCanvas}" BorderBrush="{StaticResource BorderHairline}"
+                                    BorderThickness="1" CornerRadius="6" Padding="2">
+                                <UniformGrid Columns="2">
+                                    <RadioButton x:Name="RadioGroupGemini" Style="{StaticResource ChoicePill}" GroupName="ModelGroup" Content="Gemini" Click="OnSelectGeminiGroup" />
+                                    <RadioButton x:Name="RadioGroupOther" Style="{StaticResource ChoicePill}" GroupName="ModelGroup" Content="Other" Click="OnSelectOtherGroup" />
+                                </UniformGrid>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel Margin="0,0,0,12">
+                            <TextBlock Text="Tray icon ring" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,0,5" />
+                            <Border Background="{StaticResource BgCanvas}" BorderBrush="{StaticResource BorderHairline}"
+                                    BorderThickness="1" CornerRadius="6" Padding="2">
+                                <UniformGrid Columns="2">
+                                    <RadioButton x:Name="RadioTrayWeekly" Style="{StaticResource ChoicePill}" GroupName="TrayMetric" Content="Weekly" Click="OnTrayWeeklyClick" />
+                                    <RadioButton x:Name="RadioTrayFive" Style="{StaticResource ChoicePill}" GroupName="TrayMetric" Content="5-Hour" Click="OnTrayFiveClick" />
+                                </UniformGrid>
+                            </Border>
+                        </StackPanel>
+
+                        <Grid Margin="0,0,0,10">
+                            <TextBlock Text="Keep pinned open" FontSize="12.5" Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
+                            <ToggleButton x:Name="SwitchPin" Style="{StaticResource NeonSwitch}" HorizontalAlignment="Right" Click="OnTogglePinClick" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,10">
+                            <TextBlock Text="Launch at sign-in" FontSize="12.5" Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
+                            <ToggleButton x:Name="SwitchStartup" Style="{StaticResource NeonSwitch}" HorizontalAlignment="Right" Click="OnToggleStartupClick" />
+                        </Grid>
+
+                        <Button x:Name="DrawerSignInBtn" Style="{StaticResource PrimaryCtaBtn}" Content="Sign in to agy CLI" Click="OnSignInClick" Visibility="Collapsed" Margin="0,2,0,6" />
+
+                        <Rectangle Height="1" Fill="{StaticResource BorderHairline}" Margin="0,6,0,6" />
+                        <Button Style="{StaticResource QuitBtn}" Content="Quit Neon" Click="OnQuitClick" Margin="-8,0,-8,0" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

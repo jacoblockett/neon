@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <AssemblyName>Ne</AssemblyName>
+    <RootNamespace>NeMonitor</RootNamespace>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationIcon>Assets\ne.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyTitle>Neon</AssemblyTitle>
+    <Product>Neon</Product>
+    <Description>Local-first Antigravity usage and quota pace tray monitor</Description>
+    <Version>1.0.0</Version>
+    <DisableImplicitFrameworkReferences>false</DisableImplicitFrameworkReferences>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\ne.ico" />
+  </ItemGroup>
+
+</Project>
