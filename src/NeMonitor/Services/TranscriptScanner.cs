@@ -38,6 +38,10 @@ namespace NeMonitor.Services
             @"<USER_REQUEST>([\s\S]*?)</USER_REQUEST>",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        private static readonly Regex CollapseWhitespaceRegex = new Regex(
+            @"\s+",
+            RegexOptions.Compiled);
+
         private readonly Dictionary<string, CachedTranscript> _cache = new Dictionary<string, CachedTranscript>(StringComparer.OrdinalIgnoreCase);
         private readonly object _sync = new object();
         private FileSystemWatcher? _watcher;
@@ -171,6 +175,10 @@ namespace NeMonitor.Services
                     try
                     {
                         _watcher.EnableRaisingEvents = false;
+                        _watcher.Changed -= HandleWatcherEvent;
+                        _watcher.Created -= HandleWatcherEvent;
+                        _watcher.Deleted -= HandleWatcherEvent;
+                        _watcher.Renamed -= HandleWatcherEvent;
                         _watcher.Dispose();
                     }
                     catch { }
@@ -194,10 +202,15 @@ namespace NeMonitor.Services
                 {
                     _debounceTimer = new Timer(_ =>
                     {
-                        if (_disposed) return;
+                        Action? callback;
+                        lock (_sync)
+                        {
+                            if (_disposed) return;
+                            callback = _onChanged;
+                        }
                         try
                         {
-                            _onChanged?.Invoke();
+                            callback?.Invoke();
                         }
                         catch (Exception ex)
                         {
@@ -238,11 +251,12 @@ namespace NeMonitor.Services
                     while ((line = sr.ReadLine()) != null)
                     {
                         if (string.IsNullOrWhiteSpace(line)) continue;
-                        if (line[0] != '{') continue;
+                        string trimmed = line.TrimStart();
+                        if (trimmed.Length == 0 || trimmed[0] != '{') continue;
 
                         try
                         {
-                            using (var doc = JsonDocument.Parse(line))
+                            using (var doc = JsonDocument.Parse(trimmed))
                             {
                                 var root = doc.RootElement;
                                 if (root.ValueKind != JsonValueKind.Object) continue;
@@ -376,7 +390,7 @@ namespace NeMonitor.Services
             }
 
             text = text.Replace("\r", " ").Replace("\n", " ").Trim();
-            text = Regex.Replace(text, @"\s+", " ");
+            text = CollapseWhitespaceRegex.Replace(text, " ");
             if (text.Length > 72)
             {
                 text = text.Substring(0, 69).TrimEnd() + "...";
