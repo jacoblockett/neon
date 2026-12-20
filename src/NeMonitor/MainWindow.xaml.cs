@@ -2,10 +2,8 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using NeMonitor.Models;
 using NeMonitor.Services;
@@ -14,16 +12,6 @@ namespace NeMonitor
 {
     public partial class MainWindow : Window
     {
-        [DllImport("dwmapi.dll", PreserveSig = true)]
-        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
-
-        [DllImport("user32.dll")]
-        private static extern bool SetForegroundWindow(IntPtr hWnd);
-
-        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-        private const int DWMWCP_ROUND = 2;
-        private const int DWMWA_BORDER_COLOR = 34;
-
         private AppSettings _settings = new AppSettings();
         private UsageReport _currentReport = new UsageReport();
         private string? _agyPath;
@@ -44,7 +32,7 @@ namespace NeMonitor
         public MainWindow()
         {
             InitializeComponent();
-            SourceInitialized += (_, __) => ApplyDwmChrome();
+            SourceInitialized += (_, __) => WindowChromeHelper.ApplyRoundedDarkBorder(this, "MainWindow");
             SizeChanged += (_, __) =>
             {
                 if (IsVisible && !_hasBeenDragged && !_isScreenshotMode)
@@ -52,23 +40,6 @@ namespace NeMonitor
                     PositionNearTray();
                 }
             };
-        }
-
-        private void ApplyDwmChrome()
-        {
-            try
-            {
-                var hwnd = new WindowInteropHelper(this).Handle;
-                if (hwnd == IntPtr.Zero) return;
-                int roundPref = DWMWCP_ROUND;
-                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref roundPref, sizeof(int));
-                int borderColor = 0x002A201B; // #1B202A in BGR
-                DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Warn("MainWindow", "DWM attribute apply failed", ex);
-            }
         }
 
         public void SetScreenshotMode(bool enabled)
@@ -348,9 +319,7 @@ namespace NeMonitor
             Show();
             UpdateLayout();
             PositionNearTray();
-            Activate();
-            var hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd != IntPtr.Zero) SetForegroundWindow(hwnd);
+            WindowChromeHelper.BringToForeground(this);
             AppLogger.Info("Window", "Shown near tray");
         }
 
