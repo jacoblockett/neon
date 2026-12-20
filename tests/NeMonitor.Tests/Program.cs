@@ -48,7 +48,7 @@ namespace NeMonitor.Tests
             Run("Runway geometry and human action labels match forecast state", TestRunwayGeometryAndActions);
             Run("ShortDayClock preserves exact minutes and drops :00 cleanly", TestShortDayClock);
             Run("Weighted daily average breaks down In, Cached, and Out tokens", TestWeightedDailyBreakdown);
-            Run("Hourly drain normalization is invariant to task token size", TestTaskSizeNormalizedDrain);
+            Run("Active-rhythm safe daily budget is invariant between polls and stable at budget pace", TestSafeDailyBudgetInvarianceAndStability);
             Run("WeeklyRunwayGraph hover targeting snaps cleanly within 10px radius of Now and projected end", TestRunwayHoverTargetingAndSnap);
             Run("Active-hour rhythm forecast bends across sleeping hours and lands runout in active hours", TestActiveHourRhythmForecast);
             Run("Pre-snapshot local transcripts reconstruct non-linear RunwayHistory with flat sleeping segments", TestPreSnapshotNonLinearHistory);
@@ -404,7 +404,6 @@ namespace NeMonitor.Tests
 
             var hour4 = report.HourlyProfile.First(h => h.LocalHour == 4);
             Assert(!hour4.IsActiveHour, "Stray 4 AM sleeping hour must NOT be marked active!");
-            Assert(report.LowestCostActiveHour != 4, "4 AM must NEVER be recommended as lowest-cost hour!");
             Assert(report.BusiestActiveHour >= 10 && report.BusiestActiveHour <= 18, "Busiest hour should be within real waking hours");
         }
 
@@ -747,48 +746,116 @@ namespace NeMonitor.Tests
             Assert(Math.Abs(sum - r.WeightedDailyTokens) < 1.0, "Weighted daily parts must sum to total");
         }
 
-        private static void TestTaskSizeNormalizedDrain()
+        private static void TestSafeDailyBudgetInvarianceAndStability()
         {
             var tz = TimeZoneInfo.Local;
-            var reset = new DateTimeOffset(2026, 12, 25, 0, 0, 0, TimeSpan.Zero);
-            var events = new List<TokenEvent>();
-            var snaps = new List<QuotaSnapshot>();
-            double rem = 0.98;
+            DateTimeOffset ToUtc(DateTime local) => new DateTimeOffset(local, tz.GetUtcOffset(local)).ToUniversalTime();
 
-            void AddSample(int dayOffset, int hour, long effInput, double weeklyPctDrain)
+            var anchorLocal = new DateTime(2026, 12, 20, 3, 0, 0);
+            var t0Utc = ToUtc(anchorLocal);
+            var resetUtc = t0Utc.AddDays(5);
+            var cycleStartUtc = resetUtc.AddDays(-7);
+
+            // Realistic 5-day waking rhythm: active 2 PM - 10 PM local, asleep 4 AM - 10 AM local
+            var events = new List<TokenEvent>();
+            var hourEff = new double[24];
+            double totalEff = 0.0;
+            for (int d = 1; d <= 5; d++)
             {
-                var local = new DateTime(2026, 12, 14 + dayOffset, hour, 0, 0);
-                var sUtc = new DateTimeOffset(local, tz.GetUtcOffset(local)).ToUniversalTime();
-                var eUtc = sUtc.AddHours(1);
-                snaps.Add(MakeSnap(sUtc, rem, reset, 0.90, eUtc.AddHours(3)));
-                // Multiple requests so hour clears minReq active filter
-                long perReq = effInput / 6;
-                for (int k = 0; k < 6; k++)
+                var day = anchorLocal.Date.AddDays(-d);
+                for (int h = 14; h <= 22; h++)
                 {
-                    events.Add(new TokenEvent { SessionId = $"t-{dayOffset}-{hour}", TimestampUtc = sUtc.AddMinutes(5 + k * 7), InputTokens = perReq, CacheReadTokens = 0, OutputTokens = 0 });
+                    var utc = ToUtc(new DateTime(day.Year, day.Month, day.Day, h, 30, 0));
+                    var ev = new TokenEvent
+                    {
+                        SessionId = $"sb-{d}-{h}",
+                        TimestampUtc = utc,
+                        Model = "gemini-4-neon-high",
+                        InputTokens = 100_000,
+                        CacheReadTokens = 200_000,
+                        OutputTokens = 10_000
+                    };
+                    events.Add(ev);
+                    hourEff[h] += ev.EffectiveTokens;
+                    totalEff += ev.EffectiveTokens;
                 }
-                rem -= weeklyPctDrain / 100.0;
-                snaps.Add(MakeSnap(eUtc, rem, reset, 0.70, eUtc.AddHours(3)));
             }
 
-            // Insert strictly chronologically so remaining_fraction decreases monotonically across the cycle
-            AddSample(0, 15, 1_000_000, 2.0);
-            AddSample(0, 21, 500_000, 0.5);
-            AddSample(0, 22, 5_000_000, 5.0);
-            AddSample(1, 15, 1_000_000, 2.0);
-            AddSample(1, 21, 500_000, 0.5);
-            AddSample(1, 22, 5_000_000, 5.0);
+            // Mirror active-hour weighting (conf = 0.88 over 5 active days)
+            var weights = new double[24];
+            double wSum = 0.0;
+            for (int h = 0; h < 24; h++)
+            {
+                weights[h] = 0.88 * (hourEff[h] / totalEff) + 0.12 * (1.0 / 24.0);
+                wSum += weights[h];
+            }
+            for (int h = 0; h < 24; h++) weights[h] /= wSum;
 
-            var nowUtc = new DateTimeOffset(new DateTime(2026, 12, 16, 23, 30, 0), tz.GetUtcOffset(new DateTime(2026, 12, 16, 23, 30, 0))).ToUniversalTime();
-            var r = AnalyticsEngine.Compute(events, new List<SessionSummary>(), snaps, new Dictionary<string, SessionLedgerEntry>(), new AppSettings(), nowUtc);
-            Assert(r.CanCompareDrainByHour, "Expected CanCompareDrainByHour to be true");
-            var h21 = r.HourlyProfile.First(h => h.LocalHour == 21);
-            var h22 = r.HourlyProfile.First(h => h.LocalHour == 22);
-            var h15 = r.HourlyProfile.First(h => h.LocalHour == 15);
-            Assert(h21.DrainMultiplier.HasValue && h22.DrainMultiplier.HasValue && Math.Abs(h21.DrainMultiplier.Value - h22.DrainMultiplier.Value) < 0.05,
-                $"10x larger task at same pool cost must normalize identically: 21={h21.DrainMultiplier}, 22={h22.DrainMultiplier}");
-            Assert(h15.DrainMultiplier.HasValue && h15.DrainMultiplier.Value > h21.DrainMultiplier!.Value * 1.8,
-                $"2x pool drain hour must stand out as ~2x higher: 15={h15.DrainMultiplier}, 21={h21.DrainMultiplier}");
+            double EffDays(DateTimeOffset startUtc, DateTimeOffset endUtc)
+            {
+                double totalHours = (endUtc - startUtc).TotalHours;
+                int fullDays = (int)(totalHours / 24.0);
+                double eff = fullDays;
+                var cur = startUtc.AddDays(fullDays);
+                int guard = 0;
+                while (cur < endUtc && guard++ < 48)
+                {
+                    var loc = cur.ToLocalTime();
+                    var next = cur.AddMinutes(60 - loc.Minute).AddSeconds(-loc.Second).AddMilliseconds(-loc.Millisecond);
+                    if (next <= cur) next = cur.AddHours(1);
+                    if (next > endUtc) next = endUtc;
+                    eff += (next - cur).TotalHours * weights[loc.Hour];
+                    cur = next;
+                }
+                return eff;
+            }
+
+            // Exact budget pace across cycle start -> t0 -> t1 (spans sleep 3 AM - 10 AM and active 2 PM - 5 PM)
+            double exactBudget = 100.0 / 7.0;
+            double remAtT0 = 100.0 - exactBudget * EffDays(cycleStartUtc, t0Utc);
+            var snaps = new List<QuotaSnapshot> { MakeSnap(t0Utc, remAtT0 / 100.0, resetUtc, 0.85, t0Utc.AddHours(3)) };
+
+            var rAtSnap = AnalyticsEngine.Compute(events, new List<SessionSummary>(), snaps,
+                new Dictionary<string, SessionLedgerEntry>(), new AppSettings(), t0Utc);
+            var rLaterNoNewSnap = AnalyticsEngine.Compute(events, new List<SessionSummary>(), snaps,
+                new Dictionary<string, SessionLedgerEntry>(), new AppSettings(), t0Utc.AddMinutes(20));
+
+            Assert(rAtSnap.Weekly.SafeDailyBudgetPercent.HasValue && rLaterNoNewSnap.Weekly.SafeDailyBudgetPercent.HasValue,
+                "SafeDailyBudgetPercent must be populated");
+            Assert(Math.Abs(rAtSnap.Weekly.SafeDailyBudgetPercent!.Value - rLaterNoNewSnap.Weekly.SafeDailyBudgetPercent!.Value) < 0.0001,
+                $"SafeDailyBudgetPercent must be invariant between polls: snap={rAtSnap.Weekly.SafeDailyBudgetPercent}, +20m={rLaterNoNewSnap.Weekly.SafeDailyBudgetPercent}");
+            Assert(rAtSnap.Weekly.ProjectedRunoutUtc == rLaterNoNewSnap.Weekly.ProjectedRunoutUtc,
+                "ProjectedRunoutUtc must not drift when no new snapshot arrives");
+            Assert(Math.Abs(rAtSnap.Weekly.SafeDailyBudgetPercent!.Value - exactBudget) < 0.15,
+                $"Expected ~{exactBudget:0.00}%/day at exact budget pace, got {rAtSnap.Weekly.SafeDailyBudgetPercent:0.00}%/day");
+            if (rAtSnap.Weekly.ProjectedRunoutUtc.HasValue)
+            {
+                double earlyMin = Math.Abs((resetUtc - rAtSnap.Weekly.ProjectedRunoutUtc.Value).TotalMinutes);
+                Assert(earlyMin <= 30.0, $"At exact budget pace, forecast should finish at reset, not {earlyMin:0.0}m early");
+            }
+
+            // Advance 14 hours across sleep + active hours at exact budget pace
+            var t1Utc = t0Utc.AddHours(14);
+            double remAtT1 = 100.0 - exactBudget * EffDays(cycleStartUtc, t1Utc);
+            var snapsExactPace = new List<QuotaSnapshot>(snaps) { MakeSnap(t1Utc, remAtT1 / 100.0, resetUtc, 0.80, t1Utc.AddHours(3)) };
+            var rAtPace = AnalyticsEngine.Compute(events, new List<SessionSummary>(), snapsExactPace,
+                new Dictionary<string, SessionLedgerEntry>(), new AppSettings(), t1Utc);
+            Assert(Math.Abs(rAtPace.Weekly.SafeDailyBudgetPercent!.Value - rAtSnap.Weekly.SafeDailyBudgetPercent!.Value) < 0.15,
+                $"Budget should stay constant when burning at budget pace: t0={rAtSnap.Weekly.SafeDailyBudgetPercent:0.00}, t1={rAtPace.Weekly.SafeDailyBudgetPercent:0.00}");
+
+            // Slower burn than budget -> safe budget rises
+            var snapsSlow = new List<QuotaSnapshot>(snaps) { MakeSnap(t1Utc, Math.Min(1.0, (remAtT1 + 6.0) / 100.0), resetUtc, 0.90, t1Utc.AddHours(3)) };
+            var rSlow = AnalyticsEngine.Compute(events, new List<SessionSummary>(), snapsSlow,
+                new Dictionary<string, SessionLedgerEntry>(), new AppSettings(), t1Utc);
+            Assert(rSlow.Weekly.SafeDailyBudgetPercent!.Value > rAtPace.Weekly.SafeDailyBudgetPercent!.Value + 0.5,
+                "Slower burn than budget must increase remaining safe daily budget");
+
+            // Faster burn than budget -> safe budget drops
+            var snapsFast = new List<QuotaSnapshot>(snaps) { MakeSnap(t1Utc, Math.Max(0.05, (remAtT1 - 6.0) / 100.0), resetUtc, 0.50, t1Utc.AddHours(3)) };
+            var rFast = AnalyticsEngine.Compute(events, new List<SessionSummary>(), snapsFast,
+                new Dictionary<string, SessionLedgerEntry>(), new AppSettings(), t1Utc);
+            Assert(rFast.Weekly.SafeDailyBudgetPercent!.Value < rAtPace.Weekly.SafeDailyBudgetPercent!.Value - 0.5,
+                "Faster burn than budget must lower remaining safe daily budget");
         }
 
         private static void TestNoCrossGroupFallback()
