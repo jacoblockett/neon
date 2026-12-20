@@ -53,6 +53,7 @@ namespace NeMonitor.Tests
             Run("Active-hour rhythm forecast bends across sleeping hours and lands runout in active hours", TestActiveHourRhythmForecast);
             Run("Pre-snapshot local transcripts reconstruct non-linear RunwayHistory with flat sleeping segments", TestPreSnapshotNonLinearHistory);
             Run("Regression: live +/-1% backend spike stays within 15 min on projected runout", TestLiveBackendSpikeStability);
+            Run("Regression: missing selected group in a snapshot does not fall back to another group", TestNoCrossGroupFallback);
             Run("Scale test: 600 sessions, 6,000 requests, 120 snapshots under 500ms", TestScalePerformance);
 
             Console.WriteLine();
@@ -788,6 +789,38 @@ namespace NeMonitor.Tests
                 $"10x larger task at same pool cost must normalize identically: 21={h21.DrainMultiplier}, 22={h22.DrainMultiplier}");
             Assert(h15.DrainMultiplier.HasValue && h15.DrainMultiplier.Value > h21.DrainMultiplier!.Value * 1.8,
                 $"2x pool drain hour must stand out as ~2x higher: 15={h15.DrainMultiplier}, 21={h21.DrainMultiplier}");
+        }
+
+        private static void TestNoCrossGroupFallback()
+        {
+            var now = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+            var reset = now.AddDays(4);
+            var snaps = new List<QuotaSnapshot>
+            {
+                MakeSnap(now.AddHours(-12), 0.80, reset, 0.90, now.AddHours(3)),
+                new QuotaSnapshot
+                {
+                    CapturedAtUtc = now,
+                    Source = "agy-cli",
+                    Groups = new List<QuotaGroup>
+                    {
+                        new QuotaGroup
+                        {
+                            Id = "claude-and-gpt-models",
+                            Description = "Claude and GPT models",
+                            Buckets = new List<QuotaBucket>
+                            {
+                                new QuotaBucket { Id = "weekly", RemainingFraction = 0.25, ResetTimeUtc = reset }
+                            }
+                        }
+                    }
+                }
+            };
+            var settings = new AppSettings { SelectedGroupId = "gemini-models" };
+            var r = AnalyticsEngine.Compute(new List<TokenEvent>(), new List<SessionSummary>(), snaps,
+                new Dictionary<string, SessionLedgerEntry>(), settings, now);
+            Assert(Math.Abs(r.Weekly.RemainingPercent - 80.0) < 0.01,
+                $"Expected gemini-models to stay at 80% from matching snapshot, got {r.Weekly.RemainingPercent}%");
         }
 
         private static void TestScalePerformance()
