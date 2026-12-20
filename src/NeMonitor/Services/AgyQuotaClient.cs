@@ -1,13 +1,11 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Win32.SafeHandles;
 using NeMonitor.Models;
 
 namespace NeMonitor.Services
@@ -23,145 +21,13 @@ namespace NeMonitor.Services
 
     public sealed class AgyQuotaClient
     {
-        public const string WindowsInstallCommand = "irm https://antigravity.google/cli/install.ps1 | iex";
         private static readonly TimeSpan MinCooldown = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan OutputDrainGrace = TimeSpan.FromSeconds(2);
+        private static readonly string[] ExecutableCandidates = { "agy.exe", "agy.cmd", "agy" };
+
         private DateTimeOffset _lastAttemptUtc = DateTimeOffset.MinValue;
         private readonly object _sync = new object();
-
-        // Windowless Win32 Pseudo-Console (ConPTY) routes agy.exe and any child/grandchild
-        // console requests into an in-memory kernel pipe so no terminal window can ever allocate.
-        private const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
-        private const uint CREATE_NO_WINDOW = 0x08000000;
-        private const uint STARTF_USESHOWWINDOW = 0x00000001;
-        private const uint STARTF_USESTDHANDLES = 0x00000100;
-        private const short SW_HIDE = 0;
-        private const uint HANDLE_FLAG_INHERIT = 0x00000001;
-        private const uint WAIT_OBJECT_0 = 0;
-        private static readonly IntPtr PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = new IntPtr(0x00020016);
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct COORD
-        {
-            public short X;
-            public short Y;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct SECURITY_ATTRIBUTES
-        {
-            public int nLength;
-            public IntPtr lpSecurityDescriptor;
-            [MarshalAs(UnmanagedType.Bool)]
-            public bool bInheritHandle;
-        }
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private struct STARTUPINFO
-        {
-            public int cb;
-            public string? lpReserved;
-            public string? lpDesktop;
-            public string? lpTitle;
-            public int dwX;
-            public int dwY;
-            public int dwXSize;
-            public int dwYSize;
-            public int dwXCountChars;
-            public int dwYCountChars;
-            public int dwFillAttribute;
-            public uint dwFlags;
-            public short wShowWindow;
-            public short cbReserved2;
-            public IntPtr lpReserved2;
-            public IntPtr hStdInput;
-            public IntPtr hStdOutput;
-            public IntPtr hStdError;
-        }
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private struct STARTUPINFOEX
-        {
-            public STARTUPINFO StartupInfo;
-            public IntPtr lpAttributeList;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct PROCESS_INFORMATION
-        {
-            public IntPtr hProcess;
-            public IntPtr hThread;
-            public uint dwProcessId;
-            public uint dwThreadId;
-        }
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern int CreatePseudoConsole(COORD size, SafeFileHandle hInput, SafeFileHandle hOutput, uint dwFlags, out IntPtr phPC);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern void ClosePseudoConsole(IntPtr hPC);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool InitializeProcThreadAttributeList(IntPtr lpAttributeList, int dwAttributeCount, int dwFlags, ref IntPtr lpSize);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool UpdateProcThreadAttribute(IntPtr lpAttributeList, uint dwFlags, IntPtr Attribute, IntPtr lpValue, IntPtr cbSize, IntPtr lpPreviousValue, IntPtr lpReturnSize);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern void DeleteProcThreadAttributeList(IntPtr lpAttributeList);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool CreatePipe(out SafeFileHandle hReadPipe, out SafeFileHandle hWritePipe, ref SECURITY_ATTRIBUTES lpPipeAttributes, uint nSize);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool SetHandleInformation(SafeFileHandle hObject, uint dwMask, uint dwFlags);
-
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool CreateProcessW(
-            string? lpApplicationName,
-            StringBuilder lpCommandLine,
-            IntPtr lpProcessAttributes,
-            IntPtr lpThreadAttributes,
-            [MarshalAs(UnmanagedType.Bool)] bool bInheritHandles,
-            uint dwCreationFlags,
-            IntPtr lpEnvironment,
-            string? lpCurrentDirectory,
-            ref STARTUPINFO lpStartupInfo,
-            out PROCESS_INFORMATION lpProcessInformation);
-
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool CreateProcessW(
-            string? lpApplicationName,
-            StringBuilder lpCommandLine,
-            IntPtr lpProcessAttributes,
-            IntPtr lpThreadAttributes,
-            [MarshalAs(UnmanagedType.Bool)] bool bInheritHandles,
-            uint dwCreationFlags,
-            IntPtr lpEnvironment,
-            string? lpCurrentDirectory,
-            ref STARTUPINFOEX lpStartupInfo,
-            out PROCESS_INFORMATION lpProcessInformation);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool CloseHandle(IntPtr hObject);
 
         public string? FindAgyExecutable(string? pathOverride = null)
         {
@@ -171,25 +37,17 @@ namespace NeMonitor.Services
             }
 
             string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-            string[] candidates = new[] { "agy.exe", "agy.cmd", "agy" };
             foreach (string dir in pathEnv.Split(';', StringSplitOptions.RemoveEmptyEntries))
             {
                 string trimmed = dir.Trim().Trim('"');
                 if (string.IsNullOrWhiteSpace(trimmed)) continue;
-                foreach (string name in candidates)
-                {
-                    try
-                    {
-                        string full = Path.Combine(trimmed, name);
-                        if (File.Exists(full)) return full;
-                    }
-                    catch { }
-                }
+                string? hit = FindCandidateInDir(trimmed);
+                if (hit != null) return hit;
             }
 
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            string[] knownDirs = new[]
+            string[] knownDirs =
             {
                 Path.Combine(localAppData, "agy", "bin"),
                 Path.Combine(localAppData, "antigravity", "bin"),
@@ -200,17 +58,26 @@ namespace NeMonitor.Services
 
             foreach (string dir in knownDirs)
             {
-                foreach (string name in candidates)
-                {
-                    try
-                    {
-                        string full = Path.Combine(dir, name);
-                        if (File.Exists(full)) return full;
-                    }
-                    catch { }
-                }
+                string? hit = FindCandidateInDir(dir);
+                if (hit != null) return hit;
             }
 
+            return null;
+        }
+
+        private static string? FindCandidateInDir(string dir)
+        {
+            foreach (string name in ExecutableCandidates)
+            {
+                try
+                {
+                    string full = Path.Combine(dir, name);
+                    if (File.Exists(full)) return full;
+                }
+                catch
+                {
+                }
+            }
             return null;
         }
 
@@ -245,15 +112,15 @@ namespace NeMonitor.Services
 
             try
             {
-                (int ExitCode, string StdOut, string StdErr, bool TimedOut) run;
-                if (exe.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || exe.EndsWith(".bat", StringComparison.OrdinalIgnoreCase))
+                var run = await RunAgyUsageAsync(exe, CommandTimeout, ct).ConfigureAwait(false);
+                if (run.Cancelled)
                 {
-                    string cmdExe = Path.Combine(Environment.SystemDirectory, "cmd.exe");
-                    run = await Task.Run(() => RunHiddenConPty(cmdExe, $"cmd.exe /c \"\"{exe}\" usage --json\"", CommandTimeout, ct), ct).ConfigureAwait(false);
-                }
-                else
-                {
-                    run = await Task.Run(() => RunHiddenConPty(exe, $"\"{exe}\" usage --json", CommandTimeout, ct), ct).ConfigureAwait(false);
+                    return new AgyFetchResult
+                    {
+                        Success = false,
+                        AgyPath = exe,
+                        Message = "agy usage --json cancelled."
+                    };
                 }
 
                 if (run.TimedOut)
@@ -303,311 +170,93 @@ namespace NeMonitor.Services
             }
         }
 
-        private static (int ExitCode, string StdOut, string StdErr, bool TimedOut) RunHiddenConPty(
-            string exePath, string commandLine, TimeSpan timeout, CancellationToken ct)
+        private static async Task<(int ExitCode, string StdOut, string StdErr, bool TimedOut, bool Cancelled)> RunAgyUsageAsync(
+            string exePath, TimeSpan timeout, CancellationToken ct)
         {
-            SafeFileHandle? ptyInRead = null, ptyInWrite = null, ptyOutRead = null, ptyOutWrite = null;
-            SafeFileHandle? stdinRead = null, stdinWrite = null;
-            SafeFileHandle? stdoutRead = null, stdoutWrite = null;
-            SafeFileHandle? stderrRead = null, stderrWrite = null;
-            IntPtr hPC = IntPtr.Zero;
-            IntPtr attrList = IntPtr.Zero;
-            bool attrInitialized = false;
-            PROCESS_INFORMATION pi = default;
-            Task? ptyDrain = null;
-
-            try
+            var psi = new ProcessStartInfo
             {
-                var saNoInherit = new SECURITY_ATTRIBUTES
-                {
-                    nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(),
-                    bInheritHandle = false
-                };
-
-                if (!CreatePipe(out ptyInRead, out ptyInWrite, ref saNoInherit, 0) ||
-                    !CreatePipe(out ptyOutRead, out ptyOutWrite, ref saNoInherit, 0))
-                {
-                    return RunHiddenFallback(exePath, commandLine, timeout, ct);
-                }
-
-                int hr = CreatePseudoConsole(new COORD { X = 120, Y = 30 }, ptyInRead, ptyOutWrite, 0, out hPC);
-                if (hr != 0 || hPC == IntPtr.Zero)
-                {
-                    AppLogger.Warn("AgySync", $"CreatePseudoConsole unavailable (HR=0x{hr:X}); using fallback runner.");
-                    return RunHiddenFallback(exePath, commandLine, timeout, ct);
-                }
-
-                // Close handles duplicated inside CreatePseudoConsole
-                ptyInRead.Dispose(); ptyInRead = null;
-                ptyOutWrite.Dispose(); ptyOutWrite = null;
-
-                // Continuously drain ConPTY output so grandchildren writing to CONOUT$ never block
-                var drainHandle = ptyOutRead;
-                ptyOutRead = null;
-                ptyDrain = Task.Run(() => DrainPipeDiscard(drainHandle));
-
-                var saInherit = new SECURITY_ATTRIBUTES
-                {
-                    nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(),
-                    bInheritHandle = true
-                };
-
-                if (!CreatePipe(out stdinRead, out stdinWrite, ref saInherit, 0) ||
-                    !CreatePipe(out stdoutRead, out stdoutWrite, ref saInherit, 0) ||
-                    !CreatePipe(out stderrRead, out stderrWrite, ref saInherit, 0))
-                {
-                    throw new InvalidOperationException("Failed to create anonymous pipes for agy CLI.");
-                }
-
-                // Parent ends must not be inherited so EOF arrives promptly when child exits
-                SetHandleInformation(stdinWrite, HANDLE_FLAG_INHERIT, 0);
-                SetHandleInformation(stdoutRead, HANDLE_FLAG_INHERIT, 0);
-                SetHandleInformation(stderrRead, HANDLE_FLAG_INHERIT, 0);
-
-                IntPtr listSize = IntPtr.Zero;
-                InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref listSize);
-                attrList = Marshal.AllocHGlobal(listSize);
-                if (!InitializeProcThreadAttributeList(attrList, 1, 0, ref listSize))
-                {
-                    throw new InvalidOperationException($"InitializeProcThreadAttributeList failed with Win32 error {Marshal.GetLastWin32Error()}.");
-                }
-                attrInitialized = true;
-
-                if (!UpdateProcThreadAttribute(attrList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, hPC, new IntPtr(IntPtr.Size), IntPtr.Zero, IntPtr.Zero))
-                {
-                    throw new InvalidOperationException($"UpdateProcThreadAttribute failed with Win32 error {Marshal.GetLastWin32Error()}.");
-                }
-
-                var siEx = new STARTUPINFOEX
-                {
-                    StartupInfo = new STARTUPINFO
-                    {
-                        cb = Marshal.SizeOf<STARTUPINFOEX>(),
-                        dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES,
-                        wShowWindow = SW_HIDE,
-                        hStdInput = stdinRead.DangerousGetHandle(),
-                        hStdOutput = stdoutWrite.DangerousGetHandle(),
-                        hStdError = stderrWrite.DangerousGetHandle()
-                    },
-                    lpAttributeList = attrList
-                };
-
-                var cmdBuf = new StringBuilder(commandLine);
-                string? workDir = Path.GetDirectoryName(exePath);
-                bool started = CreateProcessW(
-                    lpApplicationName: exePath,
-                    lpCommandLine: cmdBuf,
-                    lpProcessAttributes: IntPtr.Zero,
-                    lpThreadAttributes: IntPtr.Zero,
-                    bInheritHandles: true,
-                    dwCreationFlags: EXTENDED_STARTUPINFO_PRESENT,
-                    lpEnvironment: IntPtr.Zero,
-                    lpCurrentDirectory: workDir,
-                    lpStartupInfo: ref siEx,
-                    lpProcessInformation: out pi);
-
-                if (!started)
-                {
-                    int err = Marshal.GetLastWin32Error();
-                    throw new InvalidOperationException($"CreateProcessW failed with Win32 error {err}.");
-                }
-
-                // Close child ends in parent immediately
-                stdinRead.Dispose(); stdinRead = null;
-                stdinWrite.Dispose(); stdinWrite = null;
-                stdoutWrite.Dispose(); stdoutWrite = null;
-                stderrWrite.Dispose(); stderrWrite = null;
-
-                var stdoutSb = new StringBuilder();
-                var stderrSb = new StringBuilder();
-
-                var readOut = Task.Run(() => ReadPipeToString(stdoutRead!, stdoutSb));
-                var readErr = Task.Run(() => ReadPipeToString(stderrRead!, stderrSb));
-
-                var sw = Stopwatch.StartNew();
-                bool exited = false;
-                while (sw.Elapsed < timeout)
-                {
-                    if (ct.IsCancellationRequested) break;
-                    uint wait = WaitForSingleObject(pi.hProcess, 100);
-                    if (wait == WAIT_OBJECT_0)
-                    {
-                        exited = true;
-                        break;
-                    }
-                }
-
-                if (!exited)
-                {
-                    try { TerminateProcess(pi.hProcess, 1); } catch { }
-                    Task.WaitAll(new[] { readOut, readErr }, 1000);
-                    return (-1, stdoutSb.ToString(), stderrSb.ToString(), true);
-                }
-
-                Task.WaitAll(new[] { readOut, readErr }, 2000);
-                GetExitCodeProcess(pi.hProcess, out uint exitCode);
-
-                ClosePseudoConsole(hPC);
-                hPC = IntPtr.Zero;
-                ptyInWrite?.Dispose();
-                ptyInWrite = null;
-                ptyDrain.Wait(1500);
-
-                return ((int)exitCode, stdoutSb.ToString(), stderrSb.ToString(), false);
-            }
-            finally
-            {
-                if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
-                if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
-                if (attrInitialized) DeleteProcThreadAttributeList(attrList);
-                if (attrList != IntPtr.Zero) Marshal.FreeHGlobal(attrList);
-                if (hPC != IntPtr.Zero) ClosePseudoConsole(hPC);
-                ptyInRead?.Dispose();
-                ptyInWrite?.Dispose();
-                ptyOutRead?.Dispose();
-                ptyOutWrite?.Dispose();
-                stdinRead?.Dispose();
-                stdinWrite?.Dispose();
-                stdoutRead?.Dispose();
-                stdoutWrite?.Dispose();
-                stderrRead?.Dispose();
-                stderrWrite?.Dispose();
-                if (ptyDrain != null && !ptyDrain.IsCompleted)
-                {
-                    try { ptyDrain.Wait(500); } catch { }
-                }
-            }
-        }
-
-        private static (int ExitCode, string StdOut, string StdErr, bool TimedOut) RunHiddenFallback(
-            string exePath, string commandLine, TimeSpan timeout, CancellationToken ct)
-        {
-            var sa = new SECURITY_ATTRIBUTES
-            {
-                nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(),
-                bInheritHandle = true
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                WorkingDirectory = Path.GetDirectoryName(exePath) ?? string.Empty
             };
 
-            SafeFileHandle? stdinRead = null, stdinWrite = null;
-            SafeFileHandle? stdoutRead = null, stdoutWrite = null;
-            SafeFileHandle? stderrRead = null, stderrWrite = null;
-            PROCESS_INFORMATION pi = default;
-
-            try
+            if (exePath.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || exePath.EndsWith(".bat", StringComparison.OrdinalIgnoreCase))
             {
-                if (!CreatePipe(out stdinRead, out stdinWrite, ref sa, 0) ||
-                    !CreatePipe(out stdoutRead, out stdoutWrite, ref sa, 0) ||
-                    !CreatePipe(out stderrRead, out stderrWrite, ref sa, 0))
+                psi.FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+                psi.Arguments = $"/c \"\"{exePath}\" usage --json\"";
+            }
+            else
+            {
+                psi.FileName = exePath;
+                psi.ArgumentList.Add("usage");
+                psi.ArgumentList.Add("--json");
+            }
+
+            // Official agy CLI flag prevents spawning the detached --bg-updater process, which
+            // otherwise invokes agy.exe --version without a console and flashes Windows Terminal.
+            psi.Environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true";
+
+            using (var process = new Process { StartInfo = psi })
+            {
+                if (!process.Start())
                 {
-                    throw new InvalidOperationException("Failed to create anonymous pipes for agy CLI.");
+                    throw new InvalidOperationException("Failed to start agy CLI process.");
                 }
 
-                SetHandleInformation(stdinWrite, HANDLE_FLAG_INHERIT, 0);
-                SetHandleInformation(stdoutRead, HANDLE_FLAG_INHERIT, 0);
-                SetHandleInformation(stderrRead, HANDLE_FLAG_INHERIT, 0);
+                try { process.StandardInput.Close(); } catch { }
 
-                var si = new STARTUPINFO
+                Task<string> stdOutTask = process.StandardOutput.ReadToEndAsync();
+                Task<string> stdErrTask = process.StandardError.ReadToEndAsync();
+
+                using (var timeoutCts = new CancellationTokenSource(timeout))
+                using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token))
                 {
-                    cb = Marshal.SizeOf<STARTUPINFO>(),
-                    dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES,
-                    wShowWindow = SW_HIDE,
-                    hStdInput = stdinRead.DangerousGetHandle(),
-                    hStdOutput = stdoutWrite.DangerousGetHandle(),
-                    hStdError = stderrWrite.DangerousGetHandle()
-                };
-
-                var cmdBuf = new StringBuilder(commandLine);
-                string? workDir = Path.GetDirectoryName(exePath);
-                bool started = CreateProcessW(
-                    lpApplicationName: exePath,
-                    lpCommandLine: cmdBuf,
-                    lpProcessAttributes: IntPtr.Zero,
-                    lpThreadAttributes: IntPtr.Zero,
-                    bInheritHandles: true,
-                    dwCreationFlags: CREATE_NO_WINDOW,
-                    lpEnvironment: IntPtr.Zero,
-                    lpCurrentDirectory: workDir,
-                    lpStartupInfo: ref si,
-                    lpProcessInformation: out pi);
-
-                if (!started)
-                {
-                    int err = Marshal.GetLastWin32Error();
-                    throw new InvalidOperationException($"CreateProcessW failed with Win32 error {err}.");
-                }
-
-                stdinRead.Dispose(); stdinRead = null;
-                stdinWrite.Dispose(); stdinWrite = null;
-                stdoutWrite.Dispose(); stdoutWrite = null;
-                stderrWrite.Dispose(); stderrWrite = null;
-
-                var stdoutSb = new StringBuilder();
-                var stderrSb = new StringBuilder();
-
-                var readOut = Task.Run(() => ReadPipeToString(stdoutRead!, stdoutSb));
-                var readErr = Task.Run(() => ReadPipeToString(stderrRead!, stderrSb));
-
-                var sw = Stopwatch.StartNew();
-                bool exited = false;
-                while (sw.Elapsed < timeout)
-                {
-                    if (ct.IsCancellationRequested) break;
-                    uint wait = WaitForSingleObject(pi.hProcess, 100);
-                    if (wait == WAIT_OBJECT_0)
+                    try
                     {
-                        exited = true;
-                        break;
+                        await process.WaitForExitAsync(linkedCts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        try { process.Kill(entireProcessTree: true); } catch { }
+                        ObserveAndIgnore(stdOutTask);
+                        ObserveAndIgnore(stdErrTask);
+                        bool cancelled = ct.IsCancellationRequested;
+                        return (-1, string.Empty, string.Empty, TimedOut: !cancelled, Cancelled: cancelled);
                     }
                 }
 
-                if (!exited)
+                string stdOut = string.Empty;
+                string stdErr = string.Empty;
+                try
                 {
-                    try { TerminateProcess(pi.hProcess, 1); } catch { }
-                    Task.WaitAll(new[] { readOut, readErr }, 1000);
-                    return (-1, stdoutSb.ToString(), stderrSb.ToString(), true);
+                    await Task.WhenAll(stdOutTask, stdErrTask).WaitAsync(OutputDrainGrace).ConfigureAwait(false);
+                }
+                catch
+                {
                 }
 
-                Task.WaitAll(new[] { readOut, readErr }, 2000);
-                GetExitCodeProcess(pi.hProcess, out uint exitCode);
-                return ((int)exitCode, stdoutSb.ToString(), stderrSb.ToString(), false);
-            }
-            finally
-            {
-                if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
-                if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
-                stdinRead?.Dispose();
-                stdinWrite?.Dispose();
-                stdoutRead?.Dispose();
-                stdoutWrite?.Dispose();
-                stderrRead?.Dispose();
-                stderrWrite?.Dispose();
+                if (stdOutTask.IsCompletedSuccessfully) stdOut = stdOutTask.Result;
+                else ObserveAndIgnore(stdOutTask);
+                if (stdErrTask.IsCompletedSuccessfully) stdErr = stdErrTask.Result;
+                else ObserveAndIgnore(stdErrTask);
+
+                return (process.ExitCode, stdOut, stdErr, TimedOut: false, Cancelled: false);
             }
         }
 
-        private static void DrainPipeDiscard(SafeFileHandle handle)
+        private static void ObserveAndIgnore(Task task)
         {
-            try
+            if (task.IsCompleted)
             {
-                byte[] buffer = new byte[4096];
-                using (var fs = new FileStream(handle, FileAccess.Read, 4096, isAsync: false))
-                {
-                    while (fs.Read(buffer, 0, buffer.Length) > 0) { }
-                }
+                _ = task.Exception;
+                return;
             }
-            catch { }
-        }
-
-        private static void ReadPipeToString(SafeFileHandle handle, StringBuilder target)
-        {
-            try
-            {
-                using (var fs = new FileStream(handle, FileAccess.Read, 4096, isAsync: false))
-                using (var sr = new StreamReader(fs, Encoding.UTF8))
-                {
-                    target.Append(sr.ReadToEnd());
-                }
-            }
-            catch { }
+            _ = task.ContinueWith(static t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
         }
 
         public static QuotaSnapshot? ParseAgyUsageJson(string json, DateTimeOffset capturedAtUtc)
@@ -697,7 +346,7 @@ namespace NeMonitor.Services
 
                                 DateTimeOffset? resetUtc = null;
                                 string? resetRaw = ReadString(bEl, "reset_time", "resetTime", "resets_at", "resetsAt");
-                                if (!string.IsNullOrWhiteSpace(resetRaw) && DateTimeOffset.TryParse(resetRaw, out var parsedReset))
+                                if (!string.IsNullOrWhiteSpace(resetRaw) && DateTimeOffset.TryParse(resetRaw, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsedReset))
                                 {
                                     if (parsedReset.Year >= 2020)
                                     {
@@ -771,7 +420,7 @@ namespace NeMonitor.Services
                 if (TryGetPropertyIgnoreCase(obj, name, out var prop))
                 {
                     if (prop.ValueKind == JsonValueKind.Number && prop.TryGetDouble(out double d)) return d;
-                    if (prop.ValueKind == JsonValueKind.String && double.TryParse(prop.GetString(), out double sd)) return sd;
+                    if (prop.ValueKind == JsonValueKind.String && double.TryParse(prop.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double sd)) return sd;
                 }
             }
             return double.NaN;
